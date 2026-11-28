@@ -49,7 +49,10 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
     super.dispose();
   }
 
-  void _showStatusHud(String text, {IconData icon = Icons.text_fields_rounded}) {
+  void _showStatusHud(
+    String text, {
+    IconData icon = Icons.text_fields_rounded,
+  }) {
     _hudTimer?.cancel();
     setState(() {
       _statusHudText = text;
@@ -96,10 +99,16 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
 
     final fontController = FontScaleScope.of(context);
-    if (event.logicalKey == LogicalKeyboardKey.escape &&
-        _selectedAyah != null) {
-      _clearSelectedAyah();
-      return KeyEventResult.handled;
+    final responsiveController = ResponsiveScope.controllerOf(context);
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_selectedAyah != null) {
+        _clearSelectedAyah();
+        return KeyEventResult.handled;
+      }
+      if (responsiveController.immersiveReading) {
+        responsiveController.setImmersiveReading(false);
+        return KeyEventResult.handled;
+      }
     }
     if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
       _clearSelectedAyah();
@@ -166,6 +175,11 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
           child: ColoredBox(
             color: mushafColors.deskBackdrop,
             child: SafeArea(
+              // في وضع ملء الشاشة يمتد المصحف حتى حواف الشاشة بالكامل
+              left: !immersive,
+              top: !immersive,
+              right: !immersive,
+              bottom: !immersive,
               child: Column(
                 children: [
                   // 1. الشريط العلوي مع اختيار السورة السريع + أزرار (+ / -) للخط وعجلة الماوس
@@ -193,10 +207,7 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                         responsiveController.toggleImmersiveReading();
                       },
                     ),
-                    secondChild: const SizedBox(
-                      width: double.infinity,
-                      height: 6,
-                    ),
+                    secondChild: const SizedBox(width: double.infinity),
                   ),
 
                   // 2. مساحة المصحف الشريف + القائمة العرضية العائمة للآية + مؤشر الحالة (HUD)
@@ -210,12 +221,15 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                           alignment: Alignment.topCenter,
                           children: [
                             Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: layout.foldable.isVerticalSeparation
-                                    ? 6.0
-                                    : layout.horizontalPadding * 0.65,
-                                vertical: immersive ? 6.0 : 10.0,
-                              ),
+                              padding: immersive
+                                  ? EdgeInsets.zero
+                                  : EdgeInsets.symmetric(
+                                      horizontal:
+                                          layout.foldable.isVerticalSeparation
+                                          ? 6.0
+                                          : layout.horizontalPadding * 0.65,
+                                      vertical: 10.0,
+                                    ),
                               child: MushafBookView(
                                 controller: _bookController,
                                 totalPages:
@@ -223,6 +237,7 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 currentPage: currentPage,
                                 spreadMode: layout.mushafSpreadMode,
                                 spineGap: layout.bookSpineGap,
+                                fillAvailableSpace: immersive,
                                 currentFontScale: fontController.scale,
                                 onFontScaleChanged: (newScale) {
                                   fontController.setScale(newScale);
@@ -359,6 +374,49 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 ),
                               ),
                             ),
+
+                            // زر عائم لإغلاق وضع ملء الشاشة (القراءة الغامرة)
+                            if (immersive)
+                              // زر الخروج في منتصف أسفل الشاشة فوق النص مباشرة
+                              Positioned(
+                                bottom: 40,
+                                left: 0,
+                                right: 0,
+                                child: Center(
+                                  child: Tooltip(
+                                    message: 'إنهاء ملء الشاشة',
+                                    child: Material(
+                                      color: context.colors.cardBg.withValues(
+                                        alpha: 0.90,
+                                      ),
+                                      shape: const CircleBorder(),
+                                      elevation: 3,
+                                      child: InkWell(
+                                        key: const ValueKey(
+                                          'exit_fullscreen_btn',
+                                        ),
+                                        customBorder: const CircleBorder(),
+                                        onTap: () => responsiveController
+                                            .setImmersiveReading(false),
+                                        child: Container(
+                                          padding: const EdgeInsets.all(9),
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: context.colors.cardBorder,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            Icons.fullscreen_exit_rounded,
+                                            size: 22,
+                                            color: context.colors.navActive,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         );
                       },
@@ -390,10 +448,7 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                         widget.readerController.goToPage(page);
                       },
                     ),
-                    secondChild: const SizedBox(
-                      width: double.infinity,
-                      height: 6,
-                    ),
+                    secondChild: const SizedBox(width: double.infinity),
                   ),
                 ],
               ),
@@ -609,7 +664,8 @@ class _FontPlusMinusPill extends StatelessWidget {
             ),
             if (showPercentage)
               Tooltip(
-                message: 'اختيار خط المصحف وإعدادات العرض (نقر مزدوج للإعادة ١٠٠٪)',
+                message:
+                    'اختيار خط المصحف وإعدادات العرض (نقر مزدوج للإعادة ١٠٠٪)',
                 child: GestureDetector(
                   onTap: () => showQuickDisplaySheet(context),
                   onDoubleTap: () {
@@ -684,7 +740,9 @@ class _StatusHudBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: customColors.cardElevatedBg.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: customColors.navActive.withValues(alpha: 0.5)),
+        border: Border.all(
+          color: customColors.navActive.withValues(alpha: 0.5),
+        ),
         boxShadow: [
           BoxShadow(
             color: customColors.shadowColor,
@@ -759,7 +817,10 @@ class _ReaderBottomControls extends StatelessWidget {
         tooltip: 'التلاوة الصوتية',
         subIcons: [
           SubActionIconItem(icon: Icons.play_arrow_rounded, tooltip: 'تشغيل'),
-          SubActionIconItem(icon: Icons.record_voice_over_rounded, tooltip: 'القارئ'),
+          SubActionIconItem(
+            icon: Icons.record_voice_over_rounded,
+            tooltip: 'القارئ',
+          ),
           SubActionIconItem(icon: Icons.repeat_rounded, tooltip: 'تكرار الحفظ'),
         ],
       ),
@@ -768,8 +829,14 @@ class _ReaderBottomControls extends StatelessWidget {
         icon: Icons.bookmark_border_rounded,
         tooltip: 'العلامات والمشاركة',
         subIcons: [
-          SubActionIconItem(icon: Icons.bookmark_add_rounded, tooltip: 'حفظ علامة'),
-          SubActionIconItem(icon: Icons.collections_bookmark_rounded, tooltip: 'الختمة'),
+          SubActionIconItem(
+            icon: Icons.bookmark_add_rounded,
+            tooltip: 'حفظ علامة',
+          ),
+          SubActionIconItem(
+            icon: Icons.collections_bookmark_rounded,
+            tooltip: 'الختمة',
+          ),
           SubActionIconItem(icon: Icons.share_rounded, tooltip: 'مشاركة'),
         ],
       ),

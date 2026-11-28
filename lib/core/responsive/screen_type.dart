@@ -118,6 +118,5 @@ enum SimulatedDevicePreset {
     };
   }
 
-  bool get simulatesVerticalHinge =>
-      this == SimulatedDevicePreset.foldableBook;
+  bool get simulatesVerticalHinge => this == SimulatedDevicePreset.foldableBook;
 }

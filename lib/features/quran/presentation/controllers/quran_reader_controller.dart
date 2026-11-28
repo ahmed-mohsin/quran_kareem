@@ -1,16 +1,30 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../../../../core/storage/user_settings_storage.dart';
 import '../../data/sample_mushaf_pages.dart';
 import '../../data/surah_index_data.dart';
 
 /// متحكم مشترك لحالة القراءة في المصحف الشريف، العلامات المرجعية، الحفظ، والربط مع فهرس السور
 class QuranReaderController extends ChangeNotifier {
-  QuranReaderController({int initialPage = 1})
-    : _currentPage = initialPage.clamp(
-        1,
-        SampleMushafRepository.totalMushafPages,
-      );
+  QuranReaderController({
+    int? initialPage,
+    Set<String>? initialBookmarks,
+    Set<String>? initialSavedForHifz,
+    bool persist = true,
+  }) : _currentPage = (initialPage ?? UserSettingsStorage.instance.lastPage)
+           .clamp(1, SampleMushafRepository.totalMushafPages),
+       _persist = persist {
+    _bookmarkedAyahs.addAll(
+      initialBookmarks ?? UserSettingsStorage.instance.bookmarkedAyahs,
+    );
+    _savedForHifzAyahs.addAll(
+      initialSavedForHifz ?? UserSettingsStorage.instance.savedForHifzAyahs,
+    );
+  }
 
+  final bool _persist;
   int _currentPage;
   final Set<String> _bookmarkedAyahs = <String>{};
   final Set<String> _savedForHifzAyahs = <String>{};
@@ -42,6 +56,11 @@ class QuranReaderController extends ChangeNotifier {
       _bookmarkedAyahs.remove(key);
     }
     notifyListeners();
+    if (_persist) {
+      unawaited(
+        UserSettingsStorage.instance.setBookmarkedAyahs(_bookmarkedAyahs),
+      );
+    }
     return added;
   }
 
@@ -52,6 +71,11 @@ class QuranReaderController extends ChangeNotifier {
       _savedForHifzAyahs.remove(key);
     }
     notifyListeners();
+    if (_persist) {
+      unawaited(
+        UserSettingsStorage.instance.setSavedForHifzAyahs(_savedForHifzAyahs),
+      );
+    }
     return added;
   }
 
@@ -60,6 +84,9 @@ class QuranReaderController extends ChangeNotifier {
     if (_currentPage == target) return;
     _currentPage = target;
     notifyListeners();
+    if (_persist) {
+      unawaited(UserSettingsStorage.instance.setLastPage(_currentPage));
+    }
   }
 
   void goToSurah(SurahMetadata surah) {

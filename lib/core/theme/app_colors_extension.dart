@@ -104,6 +104,48 @@ class AppCustomColors extends ThemeExtension<AppCustomColors> {
     chipBg: Color(0xFF18223C),
   );
 
+  /// وضع المدينة: نفس بنية النهاري (الأجزاء البيضاء تبقى بيضاء) مع درجات أخضر القبة بدل البيج
+  static const madinah = AppCustomColors(
+    scaffoldBg: Color(0xFFE6F0EC),
+    cardBg: Color(0xFFFFFCF5),
+    cardElevatedBg: Color(0xFFEAF3EF),
+    cardBorder: Color(0xFFA9CBBF),
+    textPrimary: Color(0xFF10201B),
+    textSecondary: Color(0xFF3F5A52),
+    textMuted: Color(0xFF6E8A82),
+    bottomNavBg: Color(0xFFF1F7F4),
+    navActive: Color(0xFF0E5A4A),
+    navInactive: Color(0xFF5B7A71),
+    headerTitle: Color(0xFF0E5A4A),
+    headerBorder: Color(0x330E5A4A),
+    pillBg: Color(0xFFD3E6DE),
+    divider: Color(0xFFC5DDD3),
+    shadowColor: Color(0x180E2A22),
+    iconMuted: Color(0xFF6E8A82),
+    chipBg: Color(0xFFDCEBE5),
+  );
+
+  /// ألوان القوائم الجانبية وشريط التنقل في وضع المدينة (أخضر داكن بلمسات ذهبية)
+  static const madinahNav = AppCustomColors(
+    scaffoldBg: Color(0xFF083A30),
+    cardBg: Color(0xFF0E5A4A),
+    cardElevatedBg: Color(0xFF136B58),
+    cardBorder: Color(0xFF2E8571),
+    textPrimary: Color(0xFFF4F8F7),
+    textSecondary: Color(0xFFBFDCD4),
+    textMuted: Color(0xFF8DB8AD),
+    bottomNavBg: Color(0xFF0B4A3D),
+    navActive: Color(0xFFE5BE5C),
+    navInactive: Color(0xFFA3CCC2),
+    headerTitle: Color(0xFFF6E1A1),
+    headerBorder: Color(0x4DE5BE5C),
+    pillBg: Color(0xFF157060),
+    divider: Color(0xFF1C6D5B),
+    shadowColor: Color(0x66041F19),
+    iconMuted: Color(0xFF8DB8AD),
+    chipBg: Color(0xFF116352),
+  );
+
   /// وضع Chromatic (OnePlus): ألوان هادئة دافئة منخفضة التشبع مريحة للعين
   static const chromatic = AppCustomColors(
     scaffoldBg: Color(0xFFEBE5DA),

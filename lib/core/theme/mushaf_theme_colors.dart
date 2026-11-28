@@ -75,6 +75,21 @@ class MushafThemeColors extends ThemeExtension<MushafThemeColors> {
     cardSurface: Color(0xFF12192E), // cardBg
   );
 
+  /// وضع المدينة: ورق أبيض كالنهاري مع إطار وزخارف بدرجات أخضر القبة ولمسات ذهبية
+  static const madinah = MushafThemeColors(
+    paperBackground: Color(0xFFFFFDF6),
+    paperSecondaryBackground: Color(0xFFEEF5F1),
+    ornamentPrimary: Color(0xFF0E5A4A),
+    ornamentGold: Color(0xFFC2963E),
+    frameBorder: Color(0xFF8FBFAE),
+    verseText: Color(0xFF1D1914),
+    verseNumberBadge: Color(0xFF0E5A4A),
+    surahHeaderFill: Color(0xFFE0EEE8),
+    spineShadowColor: Color(0x40102E26),
+    deskBackdrop: Color(0xFFDFECE6),
+    cardSurface: Color(0xFFFFFCF5),
+  );
+
   /// وضع Chromatic (OnePlus): ورق دافئ بألوان ناعمة غير مشبعة
   static const chromatic = MushafThemeColors(
     paperBackground: Color(0xFFF6F2EA),
@@ -153,11 +168,17 @@ class MushafThemeColors extends ThemeExtension<MushafThemeColors> {
       ornamentGold: Color.lerp(ornamentGold, other.ornamentGold, t)!,
       frameBorder: Color.lerp(frameBorder, other.frameBorder, t)!,
       verseText: Color.lerp(verseText, other.verseText, t)!,
-      verseNumberBadge:
-          Color.lerp(verseNumberBadge, other.verseNumberBadge, t)!,
+      verseNumberBadge: Color.lerp(
+        verseNumberBadge,
+        other.verseNumberBadge,
+        t,
+      )!,
       surahHeaderFill: Color.lerp(surahHeaderFill, other.surahHeaderFill, t)!,
-      spineShadowColor:
-          Color.lerp(spineShadowColor, other.spineShadowColor, t)!,
+      spineShadowColor: Color.lerp(
+        spineShadowColor,
+        other.spineShadowColor,
+        t,
+      )!,
       deskBackdrop: Color.lerp(deskBackdrop, other.deskBackdrop, t)!,
       cardSurface: Color.lerp(cardSurface, other.cardSurface, t)!,
     );

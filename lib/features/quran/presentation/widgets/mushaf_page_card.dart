@@ -118,7 +118,11 @@ class MushafPageCard extends StatelessWidget {
                                 : MainAxisAlignment.start,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              for (int i = 0; i < pageData.sections.length; i++) ...[
+                              for (
+                                int i = 0;
+                                i < pageData.sections.length;
+                                i++
+                              ) ...[
                                 if (i > 0) SizedBox(height: 10 * scale),
                                 _PageSectionBlock(
                                   pageNumber: pageData.pageNumber,
@@ -209,8 +213,9 @@ class _PageSectionBlock extends StatelessWidget {
             style: TextStyle(
               color: mushafColors.verseText,
               fontFamily: quranFont.fontFamily,
-              fontSize: (baseFontSize * 1.04 * fontScale * quranFont.sizeMultiplier)
-                  .clamp(12.5, 42.0),
+              fontSize:
+                  (baseFontSize * 1.04 * fontScale * quranFont.sizeMultiplier)
+                      .clamp(12.5, 42.0),
               height: 1.65,
               fontWeight: FontWeight.w400,
               fontFamilyFallback: AppTheme.quranFontFallback,

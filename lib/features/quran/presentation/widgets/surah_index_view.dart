@@ -112,7 +112,8 @@ class _SurahIndexViewState extends State<SurahIndexView> {
           children: [
             ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: layout.screenSize.width >= 760 && !widget.isCompactModal
+                maxWidth:
+                    layout.screenSize.width >= 760 && !widget.isCompactModal
                     ? 420
                     : double.infinity,
               ),
@@ -225,7 +226,8 @@ class _SurahIndexViewState extends State<SurahIndexView> {
                   padding: EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   child: VerticalDivider(width: 1),
                 ),
-                for (final surahNum in SurahIndexData.quickAccessSurahNumbers) ...[
+                for (final surahNum
+                    in SurahIndexData.quickAccessSurahNumbers) ...[
                   Builder(
                     builder: (context) {
                       final surah = SurahIndexData.allSurahs[surahNum - 1];
@@ -409,7 +411,9 @@ class _SurahTileCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isActive ? customColors.navActive : customColors.cardBorder,
+              color: isActive
+                  ? customColors.navActive
+                  : customColors.cardBorder,
               width: isActive ? 1.6 : 1.0,
             ),
           ),
@@ -456,10 +460,11 @@ class _SurahTileCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: (isMakki
-                                    ? mushafColors.ornamentGold
-                                    : customColors.navActive)
-                                .withValues(alpha: 0.14),
+                            color:
+                                (isMakki
+                                        ? mushafColors.ornamentGold
+                                        : customColors.navActive)
+                                    .withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
@@ -556,7 +561,9 @@ class _JuzTileCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-              color: isActive ? customColors.navActive : customColors.cardBorder,
+              color: isActive
+                  ? customColors.navActive
+                  : customColors.cardBorder,
             ),
           ),
           child: Row(

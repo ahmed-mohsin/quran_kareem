@@ -9,8 +9,12 @@ import '../core/responsive/responsive_scope.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/font_scale_controller.dart';
 import '../core/theme/theme_controller.dart';
+import '../features/azkar/data/azkar_repository.dart';
 import '../features/azkar/presentation/pages/azkar_page.dart';
+import '../features/hadith/data/hadith_repository.dart';
+import '../features/hadith/presentation/pages/hadith_page.dart';
 import '../features/quran/data/quran_repository.dart';
+import '../features/quran/data/tafsir_offline_manager.dart';
 import '../features/quran/presentation/controllers/quran_reader_controller.dart';
 import '../features/quran/presentation/pages/quran_reader_page.dart';
 import '../features/quran/presentation/pages/surah_index_page.dart';
@@ -47,6 +51,9 @@ class _QuranKareemAppState extends State<QuranKareemApp> {
   void initState() {
     super.initState();
     unawaited(QuranRepository.instance.ensureLoaded());
+    unawaited(AzkarRepository.instance.ensureLoaded());
+    unawaited(HadithRepository.instance.ensureLoaded());
+    unawaited(TafsirOfflineManager.instance.init());
   }
 
   @override
@@ -129,6 +136,11 @@ class _MainHomeShellState extends State<MainHomeShell> {
       icon: Icons.favorite_border_rounded,
       selectedIcon: Icons.favorite_rounded,
     ),
+    AppDestination(
+      label: 'الحديث',
+      icon: Icons.auto_stories_outlined,
+      selectedIcon: Icons.auto_stories_rounded,
+    ),
   ];
 
   @override
@@ -144,6 +156,13 @@ class _MainHomeShellState extends State<MainHomeShell> {
         icon: const Icon(Icons.devices_fold_rounded, size: 18),
         label: const Text('معاينة الشاشات'),
       ),
+      compactRailFooter: Builder(
+        builder: (context) => IconButton.outlined(
+          tooltip: 'معاينة الشاشات',
+          onPressed: () => showQuickDisplaySheet(context),
+          icon: const Icon(Icons.devices_fold_rounded, size: 20),
+        ),
+      ),
       body: IndexedStack(
         index: _selectedIndex,
         children: [
@@ -155,6 +174,7 @@ class _MainHomeShellState extends State<MainHomeShell> {
             },
           ),
           const AzkarPage(),
+          const HadithPage(),
         ],
       ),
     );

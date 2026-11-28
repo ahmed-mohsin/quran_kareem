@@ -8,7 +8,12 @@ import 'dart:ui'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_kareem/app/quran_kareem_app.dart';
+import 'package:quran_kareem/core/responsive/responsive_scope.dart';
+import 'package:quran_kareem/core/responsive/screen_type.dart';
+import 'package:quran_kareem/core/storage/user_settings_storage.dart';
+import 'package:quran_kareem/core/utils/hijri_date.dart';
 import 'package:quran_kareem/core/theme/app_colors_extension.dart';
 import 'package:quran_kareem/core/theme/app_theme_mode.dart';
 import 'package:quran_kareem/core/theme/font_scale_controller.dart';
@@ -16,10 +21,22 @@ import 'package:quran_kareem/core/theme/mushaf_theme_colors.dart';
 import 'package:quran_kareem/core/theme/quran_font_family.dart';
 import 'package:quran_kareem/core/theme/theme_controller.dart';
 import 'package:quran_kareem/core/widgets/page_flip/mushaf_book_view.dart';
+import 'package:quran_kareem/features/azkar/data/azkar_repository.dart';
+import 'package:quran_kareem/features/hadith/data/hadith_repository.dart';
 import 'package:quran_kareem/features/quran/data/quran_api_service.dart';
 import 'package:quran_kareem/features/quran/data/quran_repository.dart';
+import 'package:quran_kareem/features/quran/data/tafsir_offline_manager.dart';
+import 'package:quran_kareem/features/quran/data/tafsir_offline_store.dart';
 
 void main() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await UserSettingsStorage.instance.resetForTesting();
+    await TafsirOfflineManager.instance.resetForTesting(
+      store: InMemoryTafsirOfflineStore(),
+    );
+  });
+
   testWidgets(
     'Mobile screen shows single Mushaf page, flips page horizontally, zooms font diagonally, and opens horizontal Ayah menu on tap',
     (tester) async {
@@ -155,6 +172,12 @@ void main() {
       await tester.pumpWidget(const QuranKareemApp());
       await tester.pumpAndSettle();
 
+      // الشريط الجانبي على اليمين (جهة البداية في RTL) بدلاً من الشريط السفلي
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(NavigationRail), findsOneWidget);
+      final railRect = tester.getRect(find.byType(NavigationRail));
+      expect(railRect.right, 768);
+
       expect(
         find.textContaining('صفحة ١ - ٢ • صفحتان متقابلتان'),
         findsOneWidget,
@@ -216,7 +239,7 @@ void main() {
         const Color(0xFFF4F4F0),
       );
 
-      // 3. التحقق من التبديل لوضع ميدنايت (Midnight Navy)
+      // 3. التحقق من التبديل لوضع ميدنايت (Midnight Navy) ثم وضع المدينة (الأخضر النبوي)
       themeController.setMode(AppThemeMode.midnight);
       await tester.pumpAndSettle();
 
@@ -230,6 +253,24 @@ void main() {
         midnightTheme.extension<MushafThemeColors>()?.paperBackground,
         const Color(0xFF12192E),
       );
+
+      themeController.setMode(AppThemeMode.madinah);
+      await tester.pumpAndSettle();
+
+      final madinahTheme = Theme.of(tester.element(find.byType(Scaffold)));
+      expect(madinahTheme.scaffoldBackgroundColor, const Color(0xFFE6F0EC));
+      expect(
+        madinahTheme.extension<MushafThemeColors>()?.paperBackground,
+        const Color(0xFFFFFDF6),
+      );
+
+      // التحقق من أيقونة إنهاء وضع ملء الشاشة عند تفعيل القراءة الغامرة
+      await tester.tap(find.byIcon(Icons.fullscreen_rounded));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('exit_fullscreen_btn')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('exit_fullscreen_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('exit_fullscreen_btn')), findsNothing);
 
       // 4. الانتقال إلى فهرس السور، البحث عن "كهف" والانتقال لصفحة ٢٩٣
       await tester.tap(find.text('الفهرس'));
@@ -264,9 +305,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('إعدادات العرض والتجاوب'), findsOneWidget);
       expect(find.text('المظهر والثيم'), findsOneWidget);
+      expect(find.byKey(const ValueKey('quick_display_wide_layout')), findsOneWidget);
 
       // التأكد من عدم وجود قسم منفصل للتأثيرات وأن Chromatic موجود ضمن الثيمات الموحدة
       expect(find.textContaining('OnePlus Reading Effect'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('theme_option_madinah')),
+        findsOneWidget,
+      );
       await tester.tap(find.byKey(const ValueKey('theme_option_chromatic')));
       await tester.pumpAndSettle();
 
@@ -284,6 +330,16 @@ void main() {
       await tester.ensureVisible(find.text('قابل للطي مفتوح (مفصلة + صفحتان)'));
       await tester.tap(find.text('قابل للطي مفتوح (مفصلة + صفحتان)'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.close_rounded));
+      await tester.pumpAndSettle();
+
+      // التحقق من تمدد نافذة الإعدادات بعرض متجاوب (> 700px) على شاشة MacBook العريضة 1280x800
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune_rounded).first);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(Dialog)).width, greaterThan(700));
+      expect(find.byKey(const ValueKey('quick_display_wide_layout')), findsOneWidget);
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
@@ -356,6 +412,245 @@ void main() {
       expect(
         QuranApiService.cleanTafsirHtml(raw),
         'قوله: «الله»\n تفسير & بيان.',
+      );
+    },
+  );
+
+  testWidgets(
+    'Persists user theme, font family, font scale, spread layout, bookmarks, and last page across app restarts',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.runAsync(() => QuranRepository.instance.ensureLoaded());
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      final ctx = tester.element(find.byType(MushafBookView));
+      ThemeScope.of(ctx).setMode(AppThemeMode.midnight);
+      FontScaleScope.of(ctx).setQuranFont(QuranFontFamily.alMushafShamarlyStyle);
+      FontScaleScope.of(ctx).increase();
+      FontScaleScope.of(ctx).increase();
+      final expectedScale = FontScaleScope.of(ctx).scale;
+      ResponsiveScope.controllerOf(
+        ctx,
+      ).setSpreadPreference(SpreadPreference.forceSingle);
+
+      // إضافة علامة مرجعية ثم الانتقال إلى الصفحة ٥
+      final fatihaFinder = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.textSpan != null &&
+            w.textSpan!.toPlainText().contains('ٱلۡحَمۡدُ'),
+      );
+      final fatihaRect = tester.getRect(fatihaFinder);
+      await tester.tapAt(Offset(fatihaRect.center.dx, fatihaRect.top + 18));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ayah_action_bookmark')));
+      await tester.pump(const Duration(milliseconds: 1200));
+
+      final sliderWidget = tester.widget<Slider>(find.byType(Slider));
+      sliderWidget.onChanged!(5);
+      await tester.pumpAndSettle();
+
+      // محاكاة إعادة تشغيل التطبيق وقراءة الإعدادات المحفوظة من التخزين المحلي
+      await tester.runAsync(() => UserSettingsStorage.instance.init());
+      await tester.pumpWidget(QuranKareemApp(key: UniqueKey()));
+      await tester.pumpAndSettle();
+
+      final restartedCtx = tester.element(find.byType(MushafBookView));
+      expect(ThemeScope.of(restartedCtx).mode, AppThemeMode.midnight);
+      expect(
+        FontScaleScope.of(restartedCtx).quranFont,
+        QuranFontFamily.alMushafShamarlyStyle,
+      );
+      expect(
+        FontScaleScope.of(restartedCtx).scale,
+        closeTo(expectedScale, 0.001),
+      );
+      expect(
+        ResponsiveScope.controllerOf(restartedCtx).spreadPreference,
+        SpreadPreference.forceSingle,
+      );
+      expect(find.textContaining('صفحة ٥'), findsOneWidget);
+      expect(UserSettingsStorage.instance.bookmarkedAyahs, isNotEmpty);
+    },
+  );
+
+  testWidgets(
+    'Loads full Hisn al-Muslim (133 chapters) and Al-Nawawi 40 Hadiths across Azkar and Hadith tabs without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.runAsync(() => AzkarRepository.instance.ensureLoaded(force: true));
+      await tester.runAsync(() => HadithRepository.instance.ensureLoaded(force: true));
+
+      expect(AzkarRepository.instance.isLoaded, isTrue);
+      expect(AzkarRepository.instance.categories.length, 133);
+      expect(AzkarRepository.instance.categories[0].items.length, 24);
+      expect(AzkarRepository.instance.categories[1].items.length, 22);
+
+      expect(HadithRepository.instance.isLoaded, isTrue);
+      expect(HadithRepository.instance.nawawiHadiths.length, 42);
+      for (final item in HadithRepository.instance.nawawiHadiths) {
+        expect(item.text.trim(), isNotEmpty);
+        expect(item.explanation.trim(), isNotEmpty);
+      }
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      // 1. فتح قسم الأذكار والتحقق من الصباح والمساء وكتاب حصن المسلم
+      await tester.tap(find.text('الأذكار'));
+      await tester.pumpAndSettle();
+      expect(find.text('حصن المسلم والأذكار'), findsOneWidget);
+      expect(find.text('أَذْكَارُ الصَّبَاحِ'), findsWidgets);
+      expect(find.text('أَذْكَارُ المَسَاءِ'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('azkar_reading_list_hisn_0')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const ValueKey('azkar_mode_book')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('أَذْكَارُ الِاسْتِيقَاظِ'), findsOneWidget);
+
+      // 2. فتح قسم الحديث (الأربعون النووية) على سطح المكتب والتحقق من التنقل
+      await tester.tap(find.text('الحديث'));
+      await tester.pumpAndSettle();
+      expect(find.text('الأربعون النووية'), findsOneWidget);
+      expect(find.text('إنما الأعمال بالنيات'), findsWidgets);
+      expect(find.text('شرح وفوائد الحديث'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('hadith_next_btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('مراتب الدين (الإسلام والإيمان والإحسان)'),
+        findsWidgets,
+      );
+
+      // 3. التحقق على شاشة الموبايل (390x844) من عمل قائمة الأحاديث ثم القراءة دون Overflow
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      expect(find.byType(NavigationBar), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('hadith_item_1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('hadith_back_to_list_btn')), findsOneWidget);
+      expect(find.text('شرح وفوائد الحديث'), findsOneWidget);
+      expect(find.byKey(const ValueKey('compact_hijri_bar')), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'HijriDate computes accurate Arabic Hijri month/day and displays in main menu without overflow',
+    (tester) async {
+      final r1 = HijriDate.fromGregorian(DateTime(2025, 3, 1));
+      expect('${r1.day} ${r1.monthNameAr} ${r1.year}', '1 رمضان 1446');
+
+      final r2 = HijriDate.fromGregorian(DateTime(2026, 2, 18));
+      expect('${r2.day} ${r2.monthNameAr} ${r2.year}', '1 رمضان 1447');
+
+      final r3 = HijriDate.fromGregorian(DateTime(2026, 3, 20));
+      expect('${r3.day} ${r3.monthNameAr} ${r3.year}', '1 شوال 1447');
+
+      final r4 = HijriDate.fromGregorian(DateTime(2026, 5, 27));
+      expect('${r4.day} ${r4.monthNameAr} ${r4.year}', '10 ذو الحجة 1447');
+
+      final shifted = HijriDate.fromGregorian(
+        DateTime(2026, 2, 18),
+        dayOffset: 1,
+      );
+      expect(shifted.day, 2);
+      expect(shifted.monthNameAr, 'رمضان');
+
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('main_menu_hijri_card')), findsOneWidget);
+      expect(find.textContaining('هـ'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Offers optional per-Tafsir offline download prompt, loads saved offline books immediately, and supports deletion',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.runAsync(() => QuranRepository.instance.ensureLoaded());
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      // فتح تفسير أول آية في الفاتحة
+      final fatihaFinder = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.textSpan != null &&
+            w.textSpan!.toPlainText().contains('ٱلۡحَمۡدُ'),
+      );
+      final fatihaRect = tester.getRect(fatihaFinder);
+      await tester.tapAt(Offset(fatihaRect.center.dx, fatihaRect.top + 18));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ayah_action_tafsir')));
+      await tester.pumpAndSettle();
+
+      // 1. ظهور خيار التحميل الأوفلاين وإمكانية اختيار "أونلاين فقط"
+      expect(
+        find.byKey(const ValueKey('tafsir_download_banner_muyassar')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('tafsir_download_btn_muyassar')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('tafsir_dismiss_prompt_muyassar')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('tafsir_download_banner_muyassar')),
+        findsNothing,
+      );
+
+      // 2. محاكاة تحميل وحفظ التفسير الميسر محلياً والتحقق من القراءة الفورية أوفلاين ثم الحذف
+      QuranApiService.instance.clearMemoryCacheFor(TafsirSource.muyassar);
+      await tester.runAsync(
+        () => TafsirOfflineManager.instance.saveBookForTesting(
+          TafsirSource.muyassar,
+          const {'1:1': 'تفسير الميسر المحفوظ محلياً للبسملة.'},
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        TafsirOfflineManager.instance.isDownloaded(TafsirSource.muyassar),
+        isTrue,
+      );
+      expect(find.text('متاح بدون إنترنت'), findsOneWidget);
+      final offlineFetched = await tester.runAsync(
+        () => QuranApiService.instance.fetchTafsir(
+          source: TafsirSource.muyassar,
+          surahNumber: 1,
+          ayahNumber: 1,
+        ),
+      );
+      expect(offlineFetched, 'تفسير الميسر المحفوظ محلياً للبسملة.');
+
+      await tester.tap(
+        find.byKey(const ValueKey('tafsir_delete_offline_muyassar')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        TafsirOfflineManager.instance.isDownloaded(TafsirSource.muyassar),
+        isFalse,
       );
     },
   );

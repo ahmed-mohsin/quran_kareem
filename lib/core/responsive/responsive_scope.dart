@@ -1,12 +1,25 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../storage/user_settings_storage.dart';
 import 'foldable_info.dart';
 import 'responsive_layout_info.dart';
 import 'screen_type.dart';
 
 /// متحكم إعدادات العرض المتجاوب (تفضيل الصفحات + وضع القراءة الغامرة + محاكي الشاشات)
 class ResponsiveController extends ChangeNotifier {
-  SpreadPreference _spreadPreference = SpreadPreference.auto;
+  ResponsiveController({
+    SpreadPreference? initialSpreadPreference,
+    bool persist = true,
+  }) : _spreadPreference =
+           initialSpreadPreference ??
+           UserSettingsStorage.instance.spreadPreference,
+       _persist = persist;
+
+  final bool _persist;
+  SpreadPreference _spreadPreference;
   SimulatedDevicePreset _devicePreset = SimulatedDevicePreset.realDevice;
   bool _immersiveReading = false;
 
@@ -18,6 +31,9 @@ class ResponsiveController extends ChangeNotifier {
     if (_spreadPreference == preference) return;
     _spreadPreference = preference;
     notifyListeners();
+    if (_persist) {
+      unawaited(UserSettingsStorage.instance.setSpreadPreference(preference));
+    }
   }
 
   void setDevicePreset(SimulatedDevicePreset preset) {
@@ -26,15 +42,24 @@ class ResponsiveController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void toggleImmersiveReading() {
-    _immersiveReading = !_immersiveReading;
-    notifyListeners();
-  }
+  void toggleImmersiveReading() => setImmersiveReading(!_immersiveReading);
 
   void setImmersiveReading(bool value) {
     if (_immersiveReading == value) return;
     _immersiveReading = value;
+    _applySystemUiMode();
     notifyListeners();
+  }
+
+  /// إخفاء شريط الحالة وأزرار النظام في وضع ملء الشاشة ليملأ المصحف الشاشة بالكامل
+  void _applySystemUiMode() {
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        _immersiveReading
+            ? SystemUiMode.immersiveSticky
+            : SystemUiMode.edgeToEdge,
+      ),
+    );
   }
 }
 

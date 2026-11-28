@@ -159,8 +159,8 @@ class _AnchoredGroupButtonState extends State<_AnchoredGroupButton> {
           final overlayBox =
               Overlay.maybeOf(overlayContext)?.context.findRenderObject()
                   as RenderBox?;
-          final screenWidth = overlayBox?.size.width ??
-              MediaQuery.sizeOf(overlayContext).width;
+          final screenWidth =
+              overlayBox?.size.width ?? MediaQuery.sizeOf(overlayContext).width;
 
           final itemCount = widget.group.subIcons.length;
           // عرض تقريبي دقيق للفقاعة: (٣٦ للزر + ٤ فراغ) × العدد + ١٦ هامش أفقي
@@ -279,7 +279,9 @@ class _FloatingSubIconsBubble extends StatelessWidget {
           shadowColor: customColors.shadowColor,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(22),
-            side: BorderSide(color: customColors.navActive.withValues(alpha: 0.45)),
+            side: BorderSide(
+              color: customColors.navActive.withValues(alpha: 0.45),
+            ),
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

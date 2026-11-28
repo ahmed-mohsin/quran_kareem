@@ -64,7 +64,9 @@ class MushafPageData {
         .join(' • ');
   }
 
-  List<AyahItem> get verses => [for (final section in sections) ...section.verses];
+  List<AyahItem> get verses => [
+    for (final section in sections) ...section.verses,
+  ];
 
   int get totalTextLength => sections.fold<int>(
     0,
@@ -75,14 +77,10 @@ class MushafPageData {
 /// تحويل الأرقام الإنجليزية إلى أرقام عربية مشرقية (١٢٣٤٥٦٧٨٩٠)
 String toArabicDigits(int number) {
   const arabicDigits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-  return number
-      .toString()
-      .split('')
-      .map((char) {
-        final digit = int.tryParse(char);
-        return digit != null ? arabicDigits[digit] : char;
-      })
-      .join();
+  return number.toString().split('').map((char) {
+    final digit = int.tryParse(char);
+    return digit != null ? arabicDigits[digit] : char;
+  }).join();
 }
 
 /// بوابة الوصول الموحدة لصفحات المصحف الشريف (٦٠٤ صفحة من `fawazahmed0/quran-api` مع احتياطي فوري)
@@ -142,16 +140,41 @@ abstract final class SampleMushafRepository {
           showSurahHeader: true,
           showBasmalah: false,
           verses: [
-            AyahItem(surahNumber: 1, number: 1, text: 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ'),
-            AyahItem(surahNumber: 1, number: 2, text: 'ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ'),
-            AyahItem(surahNumber: 1, number: 3, text: 'ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ'),
-            AyahItem(surahNumber: 1, number: 4, text: 'مَٰلِكِ يَوۡمِ ٱلدِّينِ'),
-            AyahItem(surahNumber: 1, number: 5, text: 'إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُ'),
-            AyahItem(surahNumber: 1, number: 6, text: 'ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ'),
+            AyahItem(
+              surahNumber: 1,
+              number: 1,
+              text: 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ',
+            ),
+            AyahItem(
+              surahNumber: 1,
+              number: 2,
+              text: 'ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ',
+            ),
+            AyahItem(
+              surahNumber: 1,
+              number: 3,
+              text: 'ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ',
+            ),
+            AyahItem(
+              surahNumber: 1,
+              number: 4,
+              text: 'مَٰلِكِ يَوۡمِ ٱلدِّينِ',
+            ),
+            AyahItem(
+              surahNumber: 1,
+              number: 5,
+              text: 'إِيَّاكَ نَعۡبُدُ وَإِيَّاكَ نَسۡتَعِينُ',
+            ),
+            AyahItem(
+              surahNumber: 1,
+              number: 6,
+              text: 'ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ',
+            ),
             AyahItem(
               surahNumber: 1,
               number: 7,
-              text: 'صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ',
+              text:
+                  'صِرَٰطَ ٱلَّذِينَ أَنۡعَمۡتَ عَلَيۡهِمۡ غَيۡرِ ٱلۡمَغۡضُوبِ عَلَيۡهِمۡ وَلَا ٱلضَّآلِّينَ',
             ),
           ],
         ),
@@ -172,22 +195,26 @@ abstract final class SampleMushafRepository {
             AyahItem(
               surahNumber: 2,
               number: 2,
-              text: 'ذَٰلِكَ ٱلۡكِتَٰبُ لَا رَيۡبَۛ فِيهِۛ هُدًى لِّلۡمُتَّقِينَ',
+              text:
+                  'ذَٰلِكَ ٱلۡكِتَٰبُ لَا رَيۡبَۛ فِيهِۛ هُدًى لِّلۡمُتَّقِينَ',
             ),
             AyahItem(
               surahNumber: 2,
               number: 3,
-              text: 'ٱلَّذِينَ يُؤۡمِنُونَ بِٱلۡغَيۡبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ وَمِمَّا رَزَقۡنَٰهُمۡ يُنفِقُونَ',
+              text:
+                  'ٱلَّذِينَ يُؤۡمِنُونَ بِٱلۡغَيۡبِ وَيُقِيمُونَ ٱلصَّلَوٰةَ وَمِمَّا رَزَقۡنَٰهُمۡ يُنفِقُونَ',
             ),
             AyahItem(
               surahNumber: 2,
               number: 4,
-              text: 'وَٱلَّذِينَ يُؤۡمِنُونَ بِمَآ أُنزِلَ إِلَيۡكَ وَمَآ أُنزِلَ مِن قَبۡلِكَ وَبِٱلۡءَاخِرَةِ هُمۡ يُوقِنُونَ',
+              text:
+                  'وَٱلَّذِينَ يُؤۡمِنُونَ بِمَآ أُنزِلَ إِلَيۡكَ وَمَآ أُنزِلَ مِن قَبۡلِكَ وَبِٱلۡءَاخِرَةِ هُمۡ يُوقِنُونَ',
             ),
             AyahItem(
               surahNumber: 2,
               number: 5,
-              text: 'أُو۟لَٰٓئِكَ عَلَىٰ هُدًى مِّن رَّبِّهِمۡۖ وَأُو۟لَٰٓئِكَ هُمُ ٱلۡمُفۡلِحُونَ',
+              text:
+                  'أُو۟لَٰٓئِكَ عَلَىٰ هُدًى مِّن رَّبِّهِمۡۖ وَأُو۟لَٰٓئِكَ هُمُ ٱلۡمُفۡلِحُونَ',
             ),
           ],
         ),

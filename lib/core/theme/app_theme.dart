@@ -51,6 +51,14 @@ abstract final class AppTheme {
         onPrimary: const Color(0xFF0A0F1F),
         overlayStyle: SystemUiOverlayStyle.light,
       ),
+      AppThemeMode.madinah => _buildTheme(
+        brightness: Brightness.light,
+        customColors: AppCustomColors.madinah,
+        mushafColors: MushafThemeColors.madinah,
+        secondary: const Color(0xFFB58932),
+        onPrimary: Colors.white,
+        overlayStyle: SystemUiOverlayStyle.dark,
+      ),
       AppThemeMode.chromatic => _buildTheme(
         brightness: Brightness.light,
         customColors: AppCustomColors.chromatic,
@@ -69,6 +77,27 @@ abstract final class AppTheme {
       ),
     };
   }
+
+  /// ثيم خاص للقوائم الجانبية وشريط التنقل (إن وُجد) فوق الثيم الحالي.
+  /// في وضع المدينة: القوائم بالأخضر الداكن واللمسات الذهبية مع بقاء المحتوى فاتحاً.
+  static ThemeData? navPanelThemeFor(ThemeData current) {
+    if (identical(
+      current.extension<AppCustomColors>(),
+      AppCustomColors.madinah,
+    )) {
+      return _madinahNavTheme;
+    }
+    return null;
+  }
+
+  static final ThemeData _madinahNavTheme = _buildTheme(
+    brightness: Brightness.dark,
+    customColors: AppCustomColors.madinahNav,
+    mushafColors: MushafThemeColors.madinah,
+    secondary: const Color(0xFF7CC4B2),
+    onPrimary: const Color(0xFF083A30),
+    overlayStyle: SystemUiOverlayStyle.light,
+  );
 
   static ThemeData _buildTheme({
     required Brightness brightness,
@@ -174,10 +203,7 @@ abstract final class AppTheme {
           side: BorderSide(color: customColors.cardBorder),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: customColors.divider,
-        thickness: 1,
-      ),
+      dividerTheme: DividerThemeData(color: customColors.divider, thickness: 1),
     );
   }
 }

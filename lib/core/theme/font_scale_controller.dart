@@ -1,20 +1,29 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../storage/user_settings_storage.dart';
 import 'quran_font_family.dart';
 
 /// متحكم حجم الخط ونوع الخط القرآني للقرآن الكريم والأذكار
 /// يدعم التكبير والتصغير عبر أزرار (+ / -)، عجلة الماوس، اللمس، واختيار الخط القرآني.
 class FontScaleController extends ChangeNotifier {
   FontScaleController({
-    double initialScale = 1.0,
-    QuranFontFamily initialFont = QuranFontFamily.uthmanicHafs,
-  }) : _scale = initialScale.clamp(minScale, maxScale),
-       _quranFont = initialFont;
+    double? initialScale,
+    QuranFontFamily? initialFont,
+    bool persist = true,
+  }) : _scale = (initialScale ?? UserSettingsStorage.instance.fontScale).clamp(
+         minScale,
+         maxScale,
+       ),
+       _quranFont = initialFont ?? UserSettingsStorage.instance.quranFont,
+       _persist = persist;
 
   static const double minScale = 0.72;
   static const double maxScale = 1.90;
   static const double step = 0.08;
 
+  final bool _persist;
   double _scale;
   QuranFontFamily _quranFont;
 
@@ -28,6 +37,9 @@ class FontScaleController extends ChangeNotifier {
     if ((_scale - clamped).abs() < 0.002) return;
     _scale = clamped;
     notifyListeners();
+    if (_persist) {
+      unawaited(UserSettingsStorage.instance.setFontScale(_scale));
+    }
   }
 
   void increase([double delta = step]) => setScale(_scale + delta);
@@ -40,6 +52,9 @@ class FontScaleController extends ChangeNotifier {
     if (_quranFont == font) return;
     _quranFont = font;
     notifyListeners();
+    if (_persist) {
+      unawaited(UserSettingsStorage.instance.setQuranFont(_quranFont));
+    }
   }
 
   void cycleQuranFont() {

@@ -1,0 +1,222 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../responsive/screen_type.dart';
+import '../theme/app_theme_mode.dart';
+import '../theme/quran_font_family.dart';
+
+/// خدمة التخزين المحلي الدائم لإعدادات المستخدم وحالة القراءة عبر جميع المنصات
+class UserSettingsStorage {
+  UserSettingsStorage._();
+
+  static final UserSettingsStorage instance = UserSettingsStorage._();
+
+  static const String _keyThemeMode = 'user_theme_mode';
+  static const String _keyFontScale = 'user_font_scale';
+  static const String _keyQuranFont = 'user_quran_font';
+  static const String _keySpreadPreference = 'user_spread_preference';
+  static const String _keyLastPage = 'user_last_page';
+  static const String _keyBookmarkedAyahs = 'user_bookmarked_ayahs';
+  static const String _keySavedHifzAyahs = 'user_saved_hifz_ayahs';
+  static const String _keyTafsirSource = 'user_tafsir_source';
+  static const String _keyHijriDayOffset = 'user_hijri_day_offset';
+
+  static const double _minFontScale = 0.72;
+  static const double _maxFontScale = 1.90;
+  static const int _totalMushafPages = 604;
+
+  SharedPreferences? _prefs;
+
+  final ValueNotifier<int> hijriDayOffsetNotifier = ValueNotifier<int>(0);
+
+  AppThemeMode _themeMode = AppThemeMode.day;
+  double _fontScale = 1.0;
+  QuranFontFamily _quranFont = QuranFontFamily.uthmanicHafs;
+  SpreadPreference _spreadPreference = SpreadPreference.auto;
+  int _lastPage = 1;
+  Set<String> _bookmarkedAyahs = <String>{};
+  Set<String> _savedForHifzAyahs = <String>{};
+  String? _tafsirSourceName;
+
+  AppThemeMode get themeMode => _themeMode;
+  double get fontScale => _fontScale;
+  QuranFontFamily get quranFont => _quranFont;
+  SpreadPreference get spreadPreference => _spreadPreference;
+  int get lastPage => _lastPage;
+  Set<String> get bookmarkedAyahs => Set<String>.from(_bookmarkedAyahs);
+  Set<String> get savedForHifzAyahs => Set<String>.from(_savedForHifzAyahs);
+  String? get tafsirSourceName => _tafsirSourceName;
+  int get hijriDayOffset => hijriDayOffsetNotifier.value;
+
+  /// تهيئة التخزين وقراءة القيم المحفوظة قبل تشغيل التطبيق لمنع أي وميض عند البدء
+  Future<void> init({SharedPreferences? prefs}) async {
+    try {
+      _prefs = prefs ?? await SharedPreferences.getInstance();
+    } catch (_) {
+      _prefs = null;
+      return;
+    }
+
+    final storage = _prefs;
+    if (storage == null) return;
+
+    final savedTheme = storage.getString(_keyThemeMode);
+    _themeMode = _enumByName(AppThemeMode.values, savedTheme, AppThemeMode.day);
+
+    final savedScale = storage.getDouble(_keyFontScale);
+    _fontScale = (savedScale ?? 1.0).clamp(_minFontScale, _maxFontScale);
+
+    final savedFont = storage.getString(_keyQuranFont);
+    _quranFont = _enumByName(
+      QuranFontFamily.values,
+      savedFont,
+      QuranFontFamily.uthmanicHafs,
+    );
+
+    final savedSpread = storage.getString(_keySpreadPreference);
+    _spreadPreference = _enumByName(
+      SpreadPreference.values,
+      savedSpread,
+      SpreadPreference.auto,
+    );
+
+    final savedPage = storage.getInt(_keyLastPage);
+    _lastPage = (savedPage ?? 1).clamp(1, _totalMushafPages);
+
+    _bookmarkedAyahs = Set<String>.from(
+      storage.getStringList(_keyBookmarkedAyahs) ?? const <String>[],
+    );
+    _savedForHifzAyahs = Set<String>.from(
+      storage.getStringList(_keySavedHifzAyahs) ?? const <String>[],
+    );
+
+    _tafsirSourceName = storage.getString(_keyTafsirSource);
+    hijriDayOffsetNotifier.value = (storage.getInt(_keyHijriDayOffset) ?? 0)
+        .clamp(-2, 2);
+  }
+
+  Future<SharedPreferences?> _ensurePrefs() async {
+    if (_prefs != null) return _prefs;
+    try {
+      _prefs = await SharedPreferences.getInstance();
+      return _prefs;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static T _enumByName<T extends Enum>(
+    List<T> values,
+    String? name,
+    T fallback,
+  ) {
+    if (name == null || name.isEmpty) return fallback;
+    for (final value in values) {
+      if (value.name == name) return value;
+    }
+    return fallback;
+  }
+
+  Future<void> setThemeMode(AppThemeMode mode) async {
+    _themeMode = mode;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setString(_keyThemeMode, mode.name);
+    } catch (_) {}
+  }
+
+  Future<void> setFontScale(double scale) async {
+    final clamped = scale.clamp(_minFontScale, _maxFontScale);
+    _fontScale = clamped;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setDouble(_keyFontScale, clamped);
+    } catch (_) {}
+  }
+
+  Future<void> setQuranFont(QuranFontFamily font) async {
+    _quranFont = font;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setString(_keyQuranFont, font.name);
+    } catch (_) {}
+  }
+
+  Future<void> setSpreadPreference(SpreadPreference preference) async {
+    _spreadPreference = preference;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setString(_keySpreadPreference, preference.name);
+    } catch (_) {}
+  }
+
+  Future<void> setLastPage(int page) async {
+    final clamped = page.clamp(1, _totalMushafPages);
+    _lastPage = clamped;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setInt(_keyLastPage, clamped);
+    } catch (_) {}
+  }
+
+  Future<void> setBookmarkedAyahs(Set<String> keys) async {
+    _bookmarkedAyahs = Set<String>.from(keys);
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setStringList(
+        _keyBookmarkedAyahs,
+        _bookmarkedAyahs.toList(growable: false),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setSavedForHifzAyahs(Set<String> keys) async {
+    _savedForHifzAyahs = Set<String>.from(keys);
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setStringList(
+        _keySavedHifzAyahs,
+        _savedForHifzAyahs.toList(growable: false),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setTafsirSourceName(String? sourceName) async {
+    _tafsirSourceName = sourceName;
+    try {
+      final prefs = await _ensurePrefs();
+      if (sourceName == null) {
+        await prefs?.remove(_keyTafsirSource);
+      } else {
+        await prefs?.setString(_keyTafsirSource, sourceName);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setHijriDayOffset(int offset) async {
+    final clamped = offset.clamp(-2, 2);
+    hijriDayOffsetNotifier.value = clamped;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setInt(_keyHijriDayOffset, clamped);
+    } catch (_) {}
+  }
+
+  /// إعادة ضبط الحالة المؤقتة في الاختبارات وقراءة القيم الوهمية الجديدة
+  @visibleForTesting
+  Future<void> resetForTesting() async {
+    _prefs = null;
+    _themeMode = AppThemeMode.day;
+    _fontScale = 1.0;
+    _quranFont = QuranFontFamily.uthmanicHafs;
+    _spreadPreference = SpreadPreference.auto;
+    _lastPage = 1;
+    _bookmarkedAyahs = <String>{};
+    _savedForHifzAyahs = <String>{};
+    _tafsirSourceName = null;
+    hijriDayOffsetNotifier.value = 0;
+    await init();
+  }
+}

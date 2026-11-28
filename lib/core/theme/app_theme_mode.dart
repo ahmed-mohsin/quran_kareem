@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// أوضاع المظهر الخمسة الموحدة للتطبيق (النهاري، الليلي، ميدنايت، Chromatic، و Mono)
+/// أوضاع المظهر الستة الموحدة للتطبيق (النهاري، الليلي، ميدنايت، المدينة، Chromatic، و Mono)
 enum AppThemeMode {
   /// الوضع النهاري: ورق مصحف كريمي دافئ مريح للقراءة في الإضاءة النهارية
   day,
@@ -10,6 +10,9 @@ enum AppThemeMode {
 
   /// وضع ميدنايت: كحلي ليلي عميق (Midnight Navy)
   midnight,
+
+  /// وضع المدينة: الأخضر الإسلامي المستوحى من القبة الخضراء للمسجد النبوي الشريف
+  madinah,
 
   /// وضع Chromatic (OnePlus): ألوان مخففة التشبع ودفء ورقي مريح للعين
   chromatic,
@@ -22,6 +25,7 @@ enum AppThemeMode {
       AppThemeMode.day => 'نهاري',
       AppThemeMode.night => 'ليلي',
       AppThemeMode.midnight => 'ميدنايت',
+      AppThemeMode.madinah => 'المدينة',
       AppThemeMode.chromatic => 'Chromatic',
       AppThemeMode.mono => 'Mono',
     };
@@ -32,6 +36,7 @@ enum AppThemeMode {
       AppThemeMode.day => 'ورق كريمي دافئ',
       AppThemeMode.night => 'داكن فحمي هادئ',
       AppThemeMode.midnight => 'كحلي ليلي عميق',
+      AppThemeMode.madinah => 'ورق أبيض بأخضر القبة',
       AppThemeMode.chromatic => 'ألوان هادئة دافئة',
       AppThemeMode.mono => 'حبر إلكتروني أحادي',
     };
@@ -42,6 +47,7 @@ enum AppThemeMode {
       AppThemeMode.day => Icons.wb_sunny_rounded,
       AppThemeMode.night => Icons.nightlight_round,
       AppThemeMode.midnight => Icons.auto_awesome_rounded,
+      AppThemeMode.madinah => Icons.mosque_rounded,
       AppThemeMode.chromatic => Icons.tonality_rounded,
       AppThemeMode.mono => Icons.filter_b_and_w_rounded,
     };
@@ -50,6 +56,7 @@ enum AppThemeMode {
   Brightness get brightness {
     return switch (this) {
       AppThemeMode.day ||
+      AppThemeMode.madinah ||
       AppThemeMode.chromatic ||
       AppThemeMode.mono => Brightness.light,
       AppThemeMode.night || AppThemeMode.midnight => Brightness.dark,

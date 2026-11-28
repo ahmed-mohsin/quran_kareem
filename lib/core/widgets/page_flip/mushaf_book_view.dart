@@ -54,6 +54,7 @@ class MushafBookView extends StatefulWidget {
     this.onCenterTap,
     this.currentFontScale = 1.0,
     this.onFontScaleChanged,
+    this.fillAvailableSpace = false,
   });
 
   final int totalPages;
@@ -66,6 +67,9 @@ class MushafBookView extends StatefulWidget {
   final VoidCallback? onCenterTap;
   final double currentFontScale;
   final ValueChanged<double>? onFontScaleChanged;
+
+  /// ملء كامل المساحة المتاحة بدلاً من الالتزام بنسبة أبعاد الصفحة (وضع ملء الشاشة)
+  final bool fillAvailableSpace;
 
   @override
   State<MushafBookView> createState() => _MushafBookViewState();
@@ -260,7 +264,9 @@ class _MushafBookViewState extends State<MushafBookView>
           (absDy / absDx) >= 0.40 &&
           (absDy / absDx) <= 2.50;
 
-      if (_startedNearCenter && isDiagonal && widget.onFontScaleChanged != null) {
+      if (_startedNearCenter &&
+          isDiagonal &&
+          widget.onFontScaleChanged != null) {
         _gestureMode = _ActiveGestureMode.diagonalCenterZoom;
       } else if (absDx >= absDy * 1.1) {
         _gestureMode = _ActiveGestureMode.pageFlip;
@@ -385,7 +391,7 @@ class _MushafBookViewState extends State<MushafBookView>
           bookH = availableH;
           bookW = bookH * targetAspect;
         }
-        if (!_isDual && availableW < 600) {
+        if (widget.fillAvailableSpace || (!_isDual && availableW < 600)) {
           bookW = availableW;
           bookH = availableH;
         }

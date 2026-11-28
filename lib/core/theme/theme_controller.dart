@@ -1,12 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../storage/user_settings_storage.dart';
 import 'app_theme_mode.dart';
 
 /// متحكم الحالة الخاص بالثيم الموحد (النهاري / الليلي / ميدنايت / Chromatic / Mono)
 class ThemeController extends ChangeNotifier {
-  ThemeController({AppThemeMode initialMode = AppThemeMode.day})
-    : _mode = initialMode;
+  ThemeController({AppThemeMode? initialMode, bool persist = true})
+    : _mode = initialMode ?? UserSettingsStorage.instance.themeMode,
+      _persist = persist;
 
+  final bool _persist;
   AppThemeMode _mode;
 
   AppThemeMode get mode => _mode;
@@ -15,6 +20,9 @@ class ThemeController extends ChangeNotifier {
     if (_mode == newMode) return;
     _mode = newMode;
     notifyListeners();
+    if (_persist) {
+      unawaited(UserSettingsStorage.instance.setThemeMode(newMode));
+    }
   }
 
   void cycleMode() {

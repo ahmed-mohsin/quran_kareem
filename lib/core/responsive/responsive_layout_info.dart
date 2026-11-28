@@ -90,11 +90,12 @@ class ResponsiveLayoutInfo {
     }
 
     // 2. تحديد نمط شريط التنقل:
-    // ملاحظة هندسية مهمة: عند وجود مفصلة عمودية (Foldable)، نستخدم الشريط السفلي
-    // حتى يظل منتصف المصحف مطابقاً تماماً لمكان المفصلة الفيزيائية في منتصف الشاشة!
+    // الأجهزة القابلة للطي المفتوحة والتابلت تستخدم شريطاً جانبياً مدمجاً على جهة البداية
+    // (اليمين في الواجهة العربية RTL) بدلاً من الشريط السفلي، لتوفير الارتفاع لصفحات المصحف.
+    // في وضع الكتاب نصف المفتوح يعوّض الهيكل عرض الشريط حتى يبقى كعب المصحف على المفصلة.
     final NavigationLayoutType navigationType;
     if (foldable.isVerticalSeparation) {
-      navigationType = NavigationLayoutType.bottomBar;
+      navigationType = NavigationLayoutType.compactRail;
     } else if (width >= 1140 && height >= 560) {
       navigationType = NavigationLayoutType.extendedSidebar;
     } else if (width >= 600) {

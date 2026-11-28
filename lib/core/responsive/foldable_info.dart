@@ -61,7 +61,11 @@ class FoldableInfo {
       final isPhysicalHinge = feature.type == DisplayFeatureType.hinge;
 
       // نعتبر التقسيم فعالاً إذا كانت مفصلة فيزيائية أو طيّة في وضع نصف مفتوح أو مسطحة مربعة
-      if (spansHeight && (isPhysicalHinge || isHalfOpened || bounds.width > 0 || screenSize.shortestSide >= 600)) {
+      if (spansHeight &&
+          (isPhysicalHinge ||
+              isHalfOpened ||
+              bounds.width > 0 ||
+              screenSize.shortestSide >= 600)) {
         return FoldableInfo(
           hasFoldOrHinge: true,
           isVerticalSeparation: true,
@@ -93,7 +97,8 @@ class FoldableInfo {
       hasFoldOrHinge: true,
       isVerticalSeparation: true,
       isHorizontalSeparation: false,
-      isHalfOpenedBookPosture: true,
+      // نحاكي جهازاً مفتوحاً بالكامل (مسطحاً) وهو الاستخدام الأشيع
+      isHalfOpenedBookPosture: false,
       featureBounds: Rect.fromLTWH(
         left,
         0,

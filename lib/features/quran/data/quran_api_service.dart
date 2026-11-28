@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
 import 'kids_tafsir_data.dart';
+import 'tafsir_offline_manager.dart';
 
 /// مصادر التفسير المتاحة في التطبيق (١٢ تبويباً تغطي التبسيط والأطفال والتدبر وأمهات التفاسير)
 enum TafsirSource {
@@ -11,72 +13,84 @@ enum TafsirSource {
     fullTitleAr: 'التفسير الميسر • مجمع الملك فهد',
     authorAr: 'نخبة من العلماء',
     spa5kSlug: 'ar-tafsir-muyassar',
+    estimatedSizeAr: '~١ م.ب',
   ),
   mukhtasar(
     shortLabelAr: 'المختصر',
     fullTitleAr: 'المختصر في تفسير القرآن الكريم',
     authorAr: 'مركز تفسير للدراسات القرآنية',
     spa5kSlug: 'ar-tafsir-al-mukhtasar',
+    estimatedSizeAr: '~١ م.ب',
   ),
   wordMeanings(
     shortLabelAr: 'معاني الكلمات',
     fullTitleAr: 'الميسر في غريب القرآن الكريم',
     authorAr: 'شرح المفردات القرآنية بإيجاز',
     spa5kSlug: 'al-muyassar-fi-al-gharib',
+    estimatedSizeAr: '~٠.٨ م.ب',
   ),
   kids(
     shortLabelAr: 'للأطفال',
     fullTitleAr: 'التفسير المبسط للأطفال والناشئة',
     authorAr: 'شرح مبسط ومعاني الكلمات للناشئة',
     spa5kSlug: null,
+    estimatedSizeAr: '~١.٨ م.ب',
   ),
   tadabbur(
     shortLabelAr: 'تدبر وعمل',
     fullTitleAr: 'القرآن تدبر وعمل',
     authorAr: 'الوقفات التدبرية والعمل بالآية',
     spa5kSlug: 'tadabbur-wa-amal',
+    estimatedSizeAr: '~٤ م.ب',
   ),
   shaarawy(
     shortLabelAr: 'الشعراوي',
     fullTitleAr: 'خواطر وتفسير الشيخ الشعراوي',
     authorAr: 'الإمام محمد متولي الشعراوي',
     spa5kSlug: null,
+    estimatedSizeAr: 'حسب السورة',
   ),
   saadi(
     shortLabelAr: 'السعدي',
     fullTitleAr: 'تيسير الكريم الرحمن (تفسير السعدي)',
     authorAr: 'الشيخ عبد الرحمن السعدي',
     spa5kSlug: 'ar-tafseer-al-saddi',
+    estimatedSizeAr: '~٣ م.ب',
   ),
   ibnKathir(
     shortLabelAr: 'ابن كثير',
     fullTitleAr: 'تفسير القرآن العظيم (ابن كثير)',
     authorAr: 'الإمام إسماعيل بن كثير',
     spa5kSlug: 'ar-tafsir-ibn-kathir',
+    estimatedSizeAr: '~١١ م.ب',
   ),
   jalalayn(
     shortLabelAr: 'الجلالين',
     fullTitleAr: 'تفسير الجلالين (المحلي والسيوطي)',
     authorAr: 'جلال الدين المحلي والسيوطي',
     spa5kSlug: 'ar-tafsir-al-jalalayn',
+    estimatedSizeAr: '~١ م.ب',
   ),
   qurtubi(
     shortLabelAr: 'القرطبي',
     fullTitleAr: 'الجامع لأحكام القرآن (القرطبي)',
     authorAr: 'الإمام شمس الدين القرطبي',
     spa5kSlug: 'ar-tafseer-al-qurtubi',
+    estimatedSizeAr: '~١٦ م.ب',
   ),
   tabari(
     shortLabelAr: 'الطبري',
     fullTitleAr: 'جامع البيان (تفسير الطبري)',
     authorAr: 'الإمام أبو جعفر الطبري',
     spa5kSlug: 'ar-tafsir-al-tabari',
+    estimatedSizeAr: '~٢٢ م.ب',
   ),
   wasit(
     shortLabelAr: 'الوسيط',
     fullTitleAr: 'التفسير الوسيط (الشيخ طنطاوي)',
     authorAr: 'الشيخ محمد سيد طنطاوي',
     spa5kSlug: 'ar-tafsir-al-wasit',
+    estimatedSizeAr: '~٧ م.ب',
   );
 
   const TafsirSource({
@@ -84,12 +98,17 @@ enum TafsirSource {
     required this.fullTitleAr,
     required this.authorAr,
     required this.spa5kSlug,
+    required this.estimatedSizeAr,
   });
 
   final String shortLabelAr;
   final String fullTitleAr;
   final String authorAr;
   final String? spa5kSlug;
+  final String estimatedSizeAr;
+
+  bool get supportsFullBookDownload =>
+      spa5kSlug != null || this == TafsirSource.kids;
 }
 
 /// خدمة جلب التفاسير المعتمدة من:
@@ -123,7 +142,7 @@ class QuranApiService {
     );
   }
 
-  /// جلب التفسير حسب المصدر المختار مع كاش محلي ومعالجة آمنة لانقطاع الشبكة
+  /// جلب التفسير حسب المصدر المختار مع أولوية النسخة المحفوظة أوفلاين ثم الشبكة
   Future<String?> fetchTafsir({
     required TafsirSource source,
     required int surahNumber,
@@ -132,6 +151,16 @@ class QuranApiService {
     final cacheKey = '${source.name}:$surahNumber:$ayahNumber';
     final cached = _tafsirCache[cacheKey];
     if (cached != null) return cached;
+
+    final offlineText = await TafsirOfflineManager.instance.getOfflineAyah(
+      source,
+      surahNumber,
+      ayahNumber,
+    );
+    if (offlineText != null && offlineText.isNotEmpty) {
+      _tafsirCache[cacheKey] = offlineText;
+      return offlineText;
+    }
 
     final String? fetchedText;
     switch (source) {
@@ -156,9 +185,24 @@ class QuranApiService {
 
     if (fetchedText != null && fetchedText.isNotEmpty) {
       _tafsirCache[cacheKey] = fetchedText;
+      if (source == TafsirSource.shaarawy) {
+        unawaited(
+          TafsirOfflineManager.instance.saveSingleAyahOffline(
+            source,
+            surahNumber,
+            ayahNumber,
+            fetchedText,
+          ),
+        );
+      }
       return fetchedText;
     }
     return null;
+  }
+
+  void clearMemoryCacheFor(TafsirSource source) {
+    final prefix = '${source.name}:';
+    _tafsirCache.removeWhere((key, _) => key.startsWith(prefix));
   }
 
   Future<String?> _fetchKidsSimplifiedTafsir({
@@ -244,8 +288,10 @@ class QuranApiService {
   }) async {
     final slug = source.spa5kSlug;
     final candidateUrls = <String>[
-      if (slug != null) '$_spa5kJsDelivrBase/$slug/$surahNumber/$ayahNumber.json',
-      if (slug != null) '$_spa5kGithubRawBase/$slug/$surahNumber/$ayahNumber.json',
+      if (slug != null)
+        '$_spa5kJsDelivrBase/$slug/$surahNumber/$ayahNumber.json',
+      if (slug != null)
+        '$_spa5kGithubRawBase/$slug/$surahNumber/$ayahNumber.json',
       if (source == TafsirSource.muyassar)
         '$_fawazJsDelivrBase/editions/ara-kingfahadquranc/$surahNumber/$ayahNumber.min.json',
     ];

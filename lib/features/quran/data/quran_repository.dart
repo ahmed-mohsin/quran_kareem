@@ -49,7 +49,7 @@ class QuranRepository extends ChangeNotifier {
 
   Future<void> _loadFromBundle() async {
     try {
-      final rawJson = await rootBundle.loadString(assetPath);
+      final rawJson = await rootBundle.loadString(assetPath, cache: false);
       loadFromJsonString(rawJson);
     } catch (_) {
       _loadFuture = null;
@@ -107,7 +107,11 @@ class QuranRepository extends ChangeNotifier {
       );
     }
 
-    for (int page = 1; page <= SampleMushafRepository.totalMushafPages; page++) {
+    for (
+      int page = 1;
+      page <= SampleMushafRepository.totalMushafPages;
+      page++
+    ) {
       final pageData = _pagesByNumber[page];
       if (pageData == null) continue;
       for (final section in pageData.sections) {
@@ -126,14 +130,19 @@ class QuranRepository extends ChangeNotifier {
       }
     }
 
-    _isLoaded = _pagesByNumber.length == SampleMushafRepository.totalMushafPages;
+    _isLoaded =
+        _pagesByNumber.length == SampleMushafRepository.totalMushafPages;
     notifyListeners();
   }
 
   /// إرجاع بيانات الصفحة من قاعدة البيانات الكاملة أو من البذور المبدئية أثناء التحميل اللحظي
   MushafPageData getPage(int pageNumber) {
-    final clamped = pageNumber.clamp(1, SampleMushafRepository.totalMushafPages);
-    return _pagesByNumber[clamped] ?? SampleMushafRepository.fallbackPage(clamped);
+    final clamped = pageNumber.clamp(
+      1,
+      SampleMushafRepository.totalMushafPages,
+    );
+    return _pagesByNumber[clamped] ??
+        SampleMushafRepository.fallbackPage(clamped);
   }
 
   /// إرجاع الآية السابقة أو التالية بالنسبة لآية محددة عبر كامل المصحف (أو صفحات البذور المبدئية)
@@ -184,7 +193,11 @@ class QuranRepository extends ChangeNotifier {
     if (normalizedQuery.isEmpty) return const <AyahSearchResult>[];
 
     final results = <AyahSearchResult>[];
-    for (int page = 1; page <= SampleMushafRepository.totalMushafPages; page++) {
+    for (
+      int page = 1;
+      page <= SampleMushafRepository.totalMushafPages;
+      page++
+    ) {
       final pageData = _pagesByNumber[page];
       if (pageData == null) continue;
       for (final section in pageData.sections) {

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/responsive/responsive_scope.dart';
+import '../../../../core/storage/user_settings_storage.dart';
 import '../../../../core/theme/app_colors_extension.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/font_scale_controller.dart';
@@ -11,6 +13,8 @@ import '../../../../core/theme/mushaf_theme_colors.dart';
 import '../../data/quran_api_service.dart';
 import '../../data/quran_repository.dart';
 import '../../data/sample_mushaf_pages.dart';
+import '../../data/surah_index_data.dart';
+import '../../data/tafsir_offline_manager.dart';
 import 'mushaf_page_card.dart';
 
 /// القائمة العرضية العائمة لخيارات الآية (تظهر مباشرة فوق الآية عند الضغط عليها)
@@ -337,22 +341,35 @@ Future<void> showAyahTafsirSheet(
   final layout = ResponsiveScope.of(context);
   final fontController = FontScaleScope.of(context);
   final responsiveController = ResponsiveScope.controllerOf(context);
+  final screenSize = MediaQuery.sizeOf(context);
 
-  if (layout.screenSize.width >= 720) {
+  if (screenSize.width >= 640) {
     return showDialog<void>(
       context: context,
       builder: (dialogContext) {
+        final mediaSize = MediaQuery.sizeOf(dialogContext);
+        final maxWidth = math.min(mediaSize.width * 0.90, 1280.0);
+        final maxHeight = math.min(mediaSize.height * 0.88, 960.0);
+
         return Dialog(
-          constraints: const BoxConstraints(maxWidth: 640, maxHeight: 680),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 16,
+          ),
+          constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(24),
           ),
-          child: FontScaleScope(
-            controller: fontController,
-            child: ResponsiveScope(
-              info: layout,
-              controller: responsiveController,
-              child: _AyahTafsirBody(selection: selection),
+          child: SizedBox(
+            width: maxWidth,
+            height: maxHeight,
+            child: FontScaleScope(
+              controller: fontController,
+              child: ResponsiveScope(
+                info: layout,
+                controller: responsiveController,
+                child: _AyahTafsirBody(selection: selection),
+              ),
             ),
           ),
         );
@@ -370,7 +387,7 @@ Future<void> showAyahTafsirSheet(
     ),
     builder: (sheetContext) {
       return FractionallySizedBox(
-        heightFactor: 0.84,
+        heightFactor: 0.90,
         child: FontScaleScope(
           controller: fontController,
           child: ResponsiveScope(
@@ -395,8 +412,6 @@ class _AyahTafsirBody extends StatefulWidget {
 
 class _AyahTafsirBodyState extends State<_AyahTafsirBody>
     with SingleTickerProviderStateMixin {
-  static int _lastSelectedTabIndex = 0;
-
   late AyahTapSelection _currentSelection = widget.selection;
   late final TabController _tabController;
   final Map<TafsirSource, String> _loadedTexts = <TafsirSource, String>{};
@@ -420,29 +435,87 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
   @override
   void initState() {
     super.initState();
+    final savedName = UserSettingsStorage.instance.tafsirSourceName;
+    final savedIndex = savedName == null
+        ? -1
+        : TafsirSource.values.indexWhere((source) => source.name == savedName);
+    final initialIndex = savedIndex >= 0 ? savedIndex : 0;
+
     _tabController = TabController(
       length: TafsirSource.values.length,
       vsync: this,
-      initialIndex: _lastSelectedTabIndex.clamp(
-        0,
-        TafsirSource.values.length - 1,
-      ),
+      initialIndex: initialIndex,
     );
     _tabController.addListener(_onTabChanged);
+    TafsirOfflineManager.instance.addListener(_onOfflineManagerChanged);
     _loadSource(TafsirSource.values[_tabController.index]);
   }
 
   @override
   void dispose() {
+    TafsirOfflineManager.instance.removeListener(_onOfflineManagerChanged);
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
 
+  void _onOfflineManagerChanged() {
+    if (!mounted) return;
+    final activeSource = TafsirSource.values[_tabController.index];
+    if (_failedSources.contains(activeSource) &&
+        _isSourceOfflineForCurrentSurah(
+          TafsirOfflineManager.instance,
+          activeSource,
+        )) {
+      _loadSource(activeSource, forceRetry: true);
+    }
+  }
+
+  bool _isSourceOfflineForCurrentSurah(
+    TafsirOfflineManager manager,
+    TafsirSource source,
+  ) {
+    if (source == TafsirSource.shaarawy) {
+      return manager.isShaarawySurahDownloaded(_currentSelection.surahNumber);
+    }
+    return manager.isDownloaded(source);
+  }
+
+  Future<void> _startOfflineDownload(TafsirSource source) async {
+    final manager = TafsirOfflineManager.instance;
+    final bool ok;
+    if (source == TafsirSource.shaarawy) {
+      final surahNum = _currentSelection.surahNumber;
+      final verseCount = SurahIndexData.allSurahs[surahNum - 1].versesCount;
+      ok = await manager.downloadShaarawySurah(surahNum, verseCount);
+    } else {
+      ok = await manager.downloadFullTafsir(source);
+    }
+
+    if (!mounted) return;
+    if (ok) {
+      _failedSources.remove(source);
+      await _loadSource(source, forceRetry: true);
+    } else {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'لم يكتمل التحميل، تأكد من الاتصال بالإنترنت وأعد المحاولة.',
+            ),
+            duration: Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
   void _onTabChanged() {
     final index = _tabController.index;
-    _lastSelectedTabIndex = index;
-    _loadSource(TafsirSource.values[index]);
+    final source = TafsirSource.values[index];
+    unawaited(UserSettingsStorage.instance.setTafsirSourceName(source.name));
+    _loadSource(source);
   }
 
   void _navigateToAyah(AyahSearchResult target) {
@@ -517,10 +590,16 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
     final selection = _currentSelection;
     final prevAyah = _previousAyah;
     final nextAyah = _nextAyah;
+    final isWide = MediaQuery.sizeOf(context).width >= 820;
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+        padding: EdgeInsets.fromLTRB(
+          isWide ? 26 : 18,
+          isWide ? 14 : 8,
+          isWide ? 26 : 18,
+          16,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -628,40 +707,67 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
             const SizedBox(height: 10),
 
             // 3. شريط تبويبات التفاسير (الميسر، الشعراوي، السعدي، ابن كثير، الجلالين، القرطبي، الطبري، الوسيط)
-            TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              labelColor: customColors.navActive,
-              unselectedLabelColor: customColors.textSecondary,
-              indicatorColor: customColors.navActive,
-              dividerColor: customColors.divider,
-              labelStyle: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 13.5,
-              ),
-              unselectedLabelStyle: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
-              tabs: [
-                for (final source in TafsirSource.values)
-                  Tab(
-                    key: ValueKey('tafsir_tab_${source.name}'),
-                    text: source.shortLabelAr,
+            ListenableBuilder(
+              listenable: TafsirOfflineManager.instance,
+              builder: (context, _) {
+                final offlineManager = TafsirOfflineManager.instance;
+                return TabBar(
+                  controller: _tabController,
+                  isScrollable: true,
+                  tabAlignment: TabAlignment.start,
+                  labelColor: customColors.navActive,
+                  unselectedLabelColor: customColors.textSecondary,
+                  indicatorColor: customColors.navActive,
+                  dividerColor: customColors.divider,
+                  labelStyle: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13.5,
                   ),
-              ],
+                  unselectedLabelStyle: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                  tabs: [
+                    for (final source in TafsirSource.values)
+                      Tab(
+                        key: ValueKey('tafsir_tab_${source.name}'),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(source.shortLabelAr),
+                            if (_isSourceOfflineForCurrentSurah(
+                              offlineManager,
+                              source,
+                            )) ...[
+                              const SizedBox(width: 5),
+                              Icon(
+                                Icons.offline_pin_rounded,
+                                size: 14,
+                                color: customColors.navActive,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 10),
 
             // 4. محتوى التفسير المتغير حسب التبويب المختار
             Expanded(
-              child: TabBarView(
-                controller: _tabController,
-                children: [
-                  for (final source in TafsirSource.values)
-                    _buildTabContent(context, source),
-                ],
+              child: ListenableBuilder(
+                listenable: TafsirOfflineManager.instance,
+                builder: (context, _) {
+                  return TabBarView(
+                    controller: _tabController,
+                    children: [
+                      for (final source in TafsirSource.values)
+                        _buildTabContent(context, source),
+                    ],
+                  );
+                },
               ),
             ),
           ],
@@ -673,9 +779,13 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
   Widget _buildTabContent(BuildContext context, TafsirSource source) {
     final customColors = context.colors;
     final theme = Theme.of(context);
+    final offlineManager = TafsirOfflineManager.instance;
     final isLoading = _loadingSources.contains(source);
     final text = _loadedTexts[source];
     final hasError = _failedSources.contains(source);
+    final isOffline = _isSourceOfflineForCurrentSurah(offlineManager, source);
+    final isDownloading = offlineManager.isDownloading(source);
+    final promptDismissed = offlineManager.isPromptDismissed(source);
 
     final IconData? badgeIcon = switch (source) {
       TafsirSource.kids => Icons.child_care_rounded,
@@ -727,20 +837,31 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
                   ],
                 ),
               ),
+              if (!isOffline && !isDownloading && promptDismissed)
+                IconButton(
+                  tooltip: 'تحميل للعمل بدون إنترنت',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => _startOfflineDownload(source),
+                  icon: Icon(
+                    Icons.download_for_offline_outlined,
+                    size: 20,
+                    color: customColors.navActive,
+                  ),
+                ),
               if (text != null)
                 IconButton(
                   tooltip: _copiedFeedback ? 'تم النسخ' : 'نسخ التفسير',
                   onPressed: () => _copyTafsir(source, text),
                   icon: Icon(
-                    _copiedFeedback
-                        ? Icons.check_rounded
-                        : Icons.copy_rounded,
+                    _copiedFeedback ? Icons.check_rounded : Icons.copy_rounded,
                     size: 19,
                     color: customColors.navActive,
                   ),
                 ),
             ],
           ),
+          const SizedBox(height: 8),
+          _buildOfflineStatusBanner(context, source),
           const SizedBox(height: 10),
           if (isLoading)
             const Padding(
@@ -784,6 +905,167 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
                 ],
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOfflineStatusBanner(BuildContext context, TafsirSource source) {
+    final customColors = context.colors;
+    final theme = Theme.of(context);
+    final manager = TafsirOfflineManager.instance;
+    final progress = manager.progressFor(source);
+
+    if (progress != null) {
+      return Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: customColors.pillBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: customColors.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'جارٍ تحميل «${source.shortLabelAr}» للعمل بدون إنترنت... (${toArabicDigits(progress.completed)} / ${toArabicDigits(progress.total)} • ${toArabicDigits(progress.percentage)}٪)',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: customColors.navActive,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => manager.cancelDownload(source),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('إلغاء'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: LinearProgressIndicator(
+                value: progress.fraction,
+                minHeight: 5,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_isSourceOfflineForCurrentSurah(manager, source)) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: customColors.pillBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: customColors.cardBorder),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.offline_pin_rounded,
+              size: 17,
+              color: customColors.navActive,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                source == TafsirSource.shaarawy
+                    ? '${_currentSelection.surahName} متاحة بدون إنترنت'
+                    : 'متاح بدون إنترنت',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: customColors.navActive,
+                ),
+              ),
+            ),
+            IconButton(
+              key: ValueKey('tafsir_delete_offline_${source.name}'),
+              tooltip: 'حذف النسخة المحفوظة',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => manager.deleteDownloadedTafsir(source),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: customColors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (manager.isPromptDismissed(source)) {
+      return const SizedBox.shrink();
+    }
+
+    final promptText = source == TafsirSource.shaarawy
+        ? 'هل تريد تحميل ${_currentSelection.surahName} للشيخ الشعراوي للعمل بدون إنترنت؟'
+        : 'هل تريد تحميل «${source.shortLabelAr}» للعمل بدون إنترنت؟ (${source.estimatedSizeAr})';
+
+    return Container(
+      key: ValueKey('tafsir_download_banner_${source.name}'),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: customColors.cardElevatedBg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: customColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.download_for_offline_outlined,
+                size: 18,
+                color: customColors.navActive,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  promptText,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: customColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              FilledButton.tonalIcon(
+                key: ValueKey('tafsir_download_btn_${source.name}'),
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => _startOfflineDownload(source),
+                icon: const Icon(Icons.download_rounded, size: 17),
+                label: const Text('تحميل أوفلاين'),
+              ),
+              TextButton(
+                key: ValueKey('tafsir_dismiss_prompt_${source.name}'),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () => manager.dismissPrompt(source),
+                child: const Text('أونلاين فقط'),
+              ),
+            ],
+          ),
         ],
       ),
     );
