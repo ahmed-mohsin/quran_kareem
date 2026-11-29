@@ -4,13 +4,13 @@ import 'app_theme.dart';
 
 /// أشهر الخطوط التي كُتب وطُبع بها المصحف الشريف عبر العالم الإسلامي
 enum QuranFontFamily {
-  /// خط حفص العثماني - مجمع الملك فهد لطباعة المصحف الشريف (المدينة المنورة)
-  uthmanicHafs(
-    fontFamily: 'UthmanicHafs',
-    labelAr: 'حفص العثماني',
-    originAr: 'مصحف المدينة المنورة',
-    sizeMultiplier: 1.0,
-    lineHeight: 2.02,
+  /// خط المصحف التقليدي (Me Quran)
+  meQuran(
+    fontFamily: 'MeQuran',
+    labelAr: 'خط المصحف (Me Quran)',
+    originAr: 'نسخ مصحفي تقليدي',
+    sizeMultiplier: 0.96,
+    lineHeight: 2.10,
   ),
 
   /// خط المصحف المصري الكلاسيكي (طابع الشمرلي)
@@ -31,13 +31,13 @@ enum QuranFontFamily {
     lineHeight: 2.15,
   ),
 
-  /// خط المصحف التقليدي (Me Quran)
-  meQuran(
-    fontFamily: 'MeQuran',
-    labelAr: 'خط المصحف (Me Quran)',
-    originAr: 'نسخ مصحفي تقليدي',
-    sizeMultiplier: 0.96,
-    lineHeight: 2.10,
+  /// خط حفص العثماني - مجمع الملك فهد لطباعة المصحف الشريف (المدينة المنورة)
+  uthmanicHafs(
+    fontFamily: 'UthmanicHafs',
+    labelAr: 'حفص العثماني',
+    originAr: 'مصحف المدينة المنورة',
+    sizeMultiplier: 1.0,
+    lineHeight: 2.02,
   ),
 
   /// خط مصحف ورش - مجمع الملك فهد (المصحف المغاربي)

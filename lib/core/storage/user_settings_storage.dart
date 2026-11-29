@@ -40,7 +40,7 @@ class UserSettingsStorage {
 
   AppThemeMode _themeMode = AppThemeMode.day;
   double _fontScale = 1.0;
-  QuranFontFamily _quranFont = QuranFontFamily.uthmanicHafs;
+  QuranFontFamily _quranFont = QuranFontFamily.meQuran;
   SpreadPreference _spreadPreference = SpreadPreference.auto;
   int _lastPage = 1;
   Set<String> _bookmarkedAyahs = <String>{};
@@ -91,7 +91,7 @@ class UserSettingsStorage {
     _quranFont = _enumByName(
       QuranFontFamily.values,
       savedFont,
-      QuranFontFamily.uthmanicHafs,
+      QuranFontFamily.meQuran,
     );
 
     final savedSpread = storage.getString(_keySpreadPreference);
@@ -303,7 +303,7 @@ class UserSettingsStorage {
     _prefs = null;
     _themeMode = AppThemeMode.day;
     _fontScale = 1.0;
-    _quranFont = QuranFontFamily.uthmanicHafs;
+    _quranFont = QuranFontFamily.meQuran;
     _spreadPreference = SpreadPreference.auto;
     _lastPage = 1;
     _bookmarkedAyahs = <String>{};
