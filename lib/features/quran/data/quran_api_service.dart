@@ -13,35 +13,44 @@ enum TafsirSource {
     fullTitleAr: 'التفسير الميسر • مجمع الملك فهد',
     authorAr: 'نخبة من العلماء',
     spa5kSlug: 'ar-tafsir-muyassar',
-    estimatedSizeAr: '~١ م.ب',
+    estimatedSizeAr: '~٠.٨ م.ب',
+    estimatedSizeMb: 0.75,
+    autoDownloadOnFirstLaunch: true,
   ),
   mukhtasar(
     shortLabelAr: 'المختصر',
     fullTitleAr: 'المختصر في تفسير القرآن الكريم',
     authorAr: 'مركز تفسير للدراسات القرآنية',
     spa5kSlug: 'ar-tafsir-al-mukhtasar',
-    estimatedSizeAr: '~١ م.ب',
+    estimatedSizeAr: '~٠.٦ م.ب',
+    estimatedSizeMb: 0.57,
+    autoDownloadOnFirstLaunch: true,
   ),
   wordMeanings(
     shortLabelAr: 'معاني الكلمات',
     fullTitleAr: 'الميسر في غريب القرآن الكريم',
     authorAr: 'شرح المفردات القرآنية بإيجاز',
     spa5kSlug: 'al-muyassar-fi-al-gharib',
-    estimatedSizeAr: '~٠.٨ م.ب',
+    estimatedSizeAr: '~٠.٤ م.ب',
+    estimatedSizeMb: 0.35,
+    autoDownloadOnFirstLaunch: true,
   ),
   kids(
     shortLabelAr: 'للأطفال',
     fullTitleAr: 'التفسير المبسط للأطفال والناشئة',
     authorAr: 'شرح مبسط ومعاني الكلمات للناشئة',
     spa5kSlug: null,
-    estimatedSizeAr: '~١.٨ م.ب',
+    estimatedSizeAr: '~٠.٩ م.ب',
+    estimatedSizeMb: 0.92,
   ),
   tadabbur(
     shortLabelAr: 'تدبر وعمل',
     fullTitleAr: 'القرآن تدبر وعمل',
     authorAr: 'الوقفات التدبرية والعمل بالآية',
     spa5kSlug: 'tadabbur-wa-amal',
-    estimatedSizeAr: '~٤ م.ب',
+    estimatedSizeAr: '~١.٦ م.ب',
+    estimatedSizeMb: 1.63,
+    autoDownloadOnFirstLaunch: true,
   ),
   shaarawy(
     shortLabelAr: 'الشعراوي',
@@ -49,48 +58,58 @@ enum TafsirSource {
     authorAr: 'الإمام محمد متولي الشعراوي',
     spa5kSlug: null,
     estimatedSizeAr: 'حسب السورة',
+    estimatedSizeMb: 25.0,
   ),
   saadi(
     shortLabelAr: 'السعدي',
     fullTitleAr: 'تيسير الكريم الرحمن (تفسير السعدي)',
     authorAr: 'الشيخ عبد الرحمن السعدي',
     spa5kSlug: 'ar-tafseer-al-saddi',
-    estimatedSizeAr: '~٣ م.ب',
+    estimatedSizeAr: '~١.٦ م.ب',
+    estimatedSizeMb: 1.62,
+    autoDownloadOnFirstLaunch: true,
   ),
   ibnKathir(
     shortLabelAr: 'ابن كثير',
     fullTitleAr: 'تفسير القرآن العظيم (ابن كثير)',
     authorAr: 'الإمام إسماعيل بن كثير',
     spa5kSlug: 'ar-tafsir-ibn-kathir',
-    estimatedSizeAr: '~١١ م.ب',
+    estimatedSizeAr: '~٩.١ م.ب',
+    estimatedSizeMb: 9.11,
   ),
   jalalayn(
     shortLabelAr: 'الجلالين',
     fullTitleAr: 'تفسير الجلالين (المحلي والسيوطي)',
     authorAr: 'جلال الدين المحلي والسيوطي',
     spa5kSlug: 'ar-tafsir-al-jalalayn',
-    estimatedSizeAr: '~١ م.ب',
+    estimatedSizeAr: '~٠.٧ م.ب',
+    estimatedSizeMb: 0.71,
+    autoDownloadOnFirstLaunch: true,
   ),
   qurtubi(
     shortLabelAr: 'القرطبي',
     fullTitleAr: 'الجامع لأحكام القرآن (القرطبي)',
     authorAr: 'الإمام شمس الدين القرطبي',
     spa5kSlug: 'ar-tafseer-al-qurtubi',
-    estimatedSizeAr: '~١٦ م.ب',
+    estimatedSizeAr: '~١٢ م.ب',
+    estimatedSizeMb: 12.03,
   ),
   tabari(
     shortLabelAr: 'الطبري',
     fullTitleAr: 'جامع البيان (تفسير الطبري)',
     authorAr: 'الإمام أبو جعفر الطبري',
     spa5kSlug: 'ar-tafsir-al-tabari',
-    estimatedSizeAr: '~٢٢ م.ب',
+    estimatedSizeAr: '~١٠ م.ب',
+    estimatedSizeMb: 10.0,
   ),
   wasit(
     shortLabelAr: 'الوسيط',
     fullTitleAr: 'التفسير الوسيط (الشيخ طنطاوي)',
     authorAr: 'الشيخ محمد سيد طنطاوي',
     spa5kSlug: 'ar-tafsir-al-wasit',
-    estimatedSizeAr: '~٧ م.ب',
+    estimatedSizeAr: '~٤.٥ م.ب',
+    estimatedSizeMb: 4.49,
+    autoDownloadOnFirstLaunch: true,
   );
 
   const TafsirSource({
@@ -99,6 +118,8 @@ enum TafsirSource {
     required this.authorAr,
     required this.spa5kSlug,
     required this.estimatedSizeAr,
+    required this.estimatedSizeMb,
+    this.autoDownloadOnFirstLaunch = false,
   });
 
   final String shortLabelAr;
@@ -106,6 +127,8 @@ enum TafsirSource {
   final String authorAr;
   final String? spa5kSlug;
   final String estimatedSizeAr;
+  final double estimatedSizeMb;
+  final bool autoDownloadOnFirstLaunch;
 
   bool get supportsFullBookDownload =>
       spa5kSlug != null || this == TafsirSource.kids;

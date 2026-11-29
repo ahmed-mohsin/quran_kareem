@@ -22,6 +22,13 @@ class UserSettingsStorage {
   static const String _keySavedHifzAyahs = 'user_saved_hifz_ayahs';
   static const String _keyTafsirSource = 'user_tafsir_source';
   static const String _keyHijriDayOffset = 'user_hijri_day_offset';
+  static const String _keySilentInitialTafsirsDone =
+      'silent_initial_tafsirs_done';
+  static const String _keyUserDeletedTafsirs = 'user_deleted_tafsirs';
+  static const String _keyShowReaderBottomBar = 'user_show_reader_bottom_bar';
+  static const String _keyAudioReciterId = 'user_audio_reciter_id';
+  static const String _keyAudioPlaybackSpeed = 'user_audio_playback_speed';
+  static const String _keyAudioAutoFlipPage = 'user_audio_auto_flip_page';
 
   static const double _minFontScale = 0.72;
   static const double _maxFontScale = 1.90;
@@ -39,6 +46,12 @@ class UserSettingsStorage {
   Set<String> _bookmarkedAyahs = <String>{};
   Set<String> _savedForHifzAyahs = <String>{};
   String? _tafsirSourceName;
+  bool _silentInitialTafsirsDone = false;
+  Set<String> _userDeletedTafsirs = <String>{};
+  bool _showReaderBottomBar = true;
+  String _audioReciterId = 'husary_murattal';
+  double _audioPlaybackSpeed = 1.0;
+  bool _audioAutoFlipPage = true;
 
   AppThemeMode get themeMode => _themeMode;
   double get fontScale => _fontScale;
@@ -49,6 +62,12 @@ class UserSettingsStorage {
   Set<String> get savedForHifzAyahs => Set<String>.from(_savedForHifzAyahs);
   String? get tafsirSourceName => _tafsirSourceName;
   int get hijriDayOffset => hijriDayOffsetNotifier.value;
+  bool get silentInitialTafsirsDone => _silentInitialTafsirsDone;
+  Set<String> get userDeletedTafsirs => Set<String>.from(_userDeletedTafsirs);
+  bool get showReaderBottomBar => _showReaderBottomBar;
+  String get audioReciterId => _audioReciterId;
+  double get audioPlaybackSpeed => _audioPlaybackSpeed;
+  bool get audioAutoFlipPage => _audioAutoFlipPage;
 
   /// تهيئة التخزين وقراءة القيم المحفوظة قبل تشغيل التطبيق لمنع أي وميض عند البدء
   Future<void> init({SharedPreferences? prefs}) async {
@@ -95,6 +114,17 @@ class UserSettingsStorage {
     _tafsirSourceName = storage.getString(_keyTafsirSource);
     hijriDayOffsetNotifier.value = (storage.getInt(_keyHijriDayOffset) ?? 0)
         .clamp(-2, 2);
+    _silentInitialTafsirsDone =
+        storage.getBool(_keySilentInitialTafsirsDone) ?? false;
+    _userDeletedTafsirs = Set<String>.from(
+      storage.getStringList(_keyUserDeletedTafsirs) ?? const <String>[],
+    );
+    _showReaderBottomBar = storage.getBool(_keyShowReaderBottomBar) ?? true;
+    _audioReciterId =
+        storage.getString(_keyAudioReciterId) ?? 'husary_murattal';
+    _audioPlaybackSpeed = (storage.getDouble(_keyAudioPlaybackSpeed) ?? 1.0)
+        .clamp(0.5, 2.0);
+    _audioAutoFlipPage = storage.getBool(_keyAudioAutoFlipPage) ?? true;
   }
 
   Future<SharedPreferences?> _ensurePrefs() async {
@@ -204,6 +234,69 @@ class UserSettingsStorage {
     } catch (_) {}
   }
 
+  Future<void> setSilentInitialTafsirsDone(bool done) async {
+    _silentInitialTafsirsDone = done;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setBool(_keySilentInitialTafsirsDone, done);
+    } catch (_) {}
+  }
+
+  Future<void> markTafsirUserDeleted(String sourceName) async {
+    _userDeletedTafsirs.add(sourceName);
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setStringList(
+        _keyUserDeletedTafsirs,
+        _userDeletedTafsirs.toList(growable: false),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearTafsirUserDeleted(String sourceName) async {
+    if (!_userDeletedTafsirs.remove(sourceName)) return;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setStringList(
+        _keyUserDeletedTafsirs,
+        _userDeletedTafsirs.toList(growable: false),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setShowReaderBottomBar(bool show) async {
+    _showReaderBottomBar = show;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setBool(_keyShowReaderBottomBar, show);
+    } catch (_) {}
+  }
+
+  Future<void> setAudioReciterId(String reciterId) async {
+    _audioReciterId = reciterId;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setString(_keyAudioReciterId, reciterId);
+    } catch (_) {}
+  }
+
+  Future<void> setAudioPlaybackSpeed(double speed) async {
+    final clamped = speed.clamp(0.5, 2.0);
+    _audioPlaybackSpeed = clamped;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setDouble(_keyAudioPlaybackSpeed, clamped);
+    } catch (_) {}
+  }
+
+  Future<void> setAudioAutoFlipPage(bool enabled) async {
+    _audioAutoFlipPage = enabled;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setBool(_keyAudioAutoFlipPage, enabled);
+    } catch (_) {}
+  }
+
   /// إعادة ضبط الحالة المؤقتة في الاختبارات وقراءة القيم الوهمية الجديدة
   @visibleForTesting
   Future<void> resetForTesting() async {
@@ -217,6 +310,12 @@ class UserSettingsStorage {
     _savedForHifzAyahs = <String>{};
     _tafsirSourceName = null;
     hijriDayOffsetNotifier.value = 0;
+    _silentInitialTafsirsDone = false;
+    _userDeletedTafsirs = <String>{};
+    _showReaderBottomBar = true;
+    _audioReciterId = 'husary_murattal';
+    _audioPlaybackSpeed = 1.0;
+    _audioAutoFlipPage = true;
     await init();
   }
 }

@@ -36,6 +36,7 @@ class MushafPageCard extends StatelessWidget {
     required this.isRightPage,
     this.onAyahTap,
     this.selectedAyahKey,
+    this.playingAyahKey,
     this.bookmarkedAyahKeys = const <String>{},
     this.savedAyahKeys = const <String>{},
   });
@@ -44,6 +45,7 @@ class MushafPageCard extends StatelessWidget {
   final bool isRightPage;
   final ValueChanged<AyahTapSelection>? onAyahTap;
   final String? selectedAyahKey;
+  final String? playingAyahKey;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
 
@@ -133,6 +135,7 @@ class MushafPageCard extends StatelessWidget {
                                   isCentered: isOpeningPage,
                                   quranFont: quranFont,
                                   selectedAyahKey: selectedAyahKey,
+                                  playingAyahKey: playingAyahKey,
                                   bookmarkedAyahKeys: bookmarkedAyahKeys,
                                   savedAyahKeys: savedAyahKeys,
                                   onAyahTap: onAyahTap,
@@ -171,6 +174,7 @@ class _PageSectionBlock extends StatelessWidget {
     required this.isCentered,
     required this.quranFont,
     required this.selectedAyahKey,
+    required this.playingAyahKey,
     required this.bookmarkedAyahKeys,
     required this.savedAyahKeys,
     required this.onAyahTap,
@@ -184,6 +188,7 @@ class _PageSectionBlock extends StatelessWidget {
   final bool isCentered;
   final QuranFontFamily quranFont;
   final String? selectedAyahKey;
+  final String? playingAyahKey;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
   final ValueChanged<AyahTapSelection>? onAyahTap;
@@ -232,6 +237,7 @@ class _PageSectionBlock extends StatelessWidget {
           fontSize: baseFontSize * fontScale,
           quranFont: quranFont,
           selectedAyahKey: selectedAyahKey,
+          playingAyahKey: playingAyahKey,
           bookmarkedAyahKeys: bookmarkedAyahKeys,
           savedAyahKeys: savedAyahKeys,
           onAyahTap: onAyahTap,
@@ -361,6 +367,7 @@ class _InteractiveVersesText extends StatefulWidget {
     required this.fontSize,
     required this.quranFont,
     required this.selectedAyahKey,
+    required this.playingAyahKey,
     required this.bookmarkedAyahKeys,
     required this.savedAyahKeys,
     required this.onAyahTap,
@@ -374,6 +381,7 @@ class _InteractiveVersesText extends StatefulWidget {
   final double fontSize;
   final QuranFontFamily quranFont;
   final String? selectedAyahKey;
+  final String? playingAyahKey;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
   final ValueChanged<AyahTapSelection>? onAyahTap;
@@ -450,11 +458,14 @@ class _InteractiveVersesTextState extends State<_InteractiveVersesText> {
         ayah.number,
       );
       final isSelected = widget.selectedAyahKey == key;
+      final isPlaying = widget.playingAyahKey == key;
       final isBookmarked = widget.bookmarkedAyahKeys.contains(key);
       final isSaved = widget.savedAyahKeys.contains(key);
       final recognizer = i < _recognizers.length ? _recognizers[i] : null;
 
-      final Color? highlightBg = isSelected
+      final Color? highlightBg = isPlaying
+          ? mushafColors.ornamentPrimary.withValues(alpha: 0.24)
+          : isSelected
           ? mushafColors.ornamentPrimary.withValues(alpha: 0.16)
           : isSaved
           ? mushafColors.ornamentGold.withValues(alpha: 0.10)
@@ -477,11 +488,13 @@ class _InteractiveVersesTextState extends State<_InteractiveVersesText> {
               text: '$sajdaMark﴿${toArabicDigits(ayah.number)}﴾ ',
               recognizer: recognizer,
               style: TextStyle(
-                color: (isBookmarked || isSaved)
+                color: isPlaying
+                    ? mushafColors.ornamentPrimary
+                    : (isBookmarked || isSaved)
                     ? mushafColors.ornamentGold
                     : mushafColors.verseNumberBadge,
                 fontSize: effectiveSize * 0.84,
-                fontWeight: (isBookmarked || isSaved)
+                fontWeight: (isPlaying || isBookmarked || isSaved)
                     ? FontWeight.w900
                     : FontWeight.w700,
               ),

@@ -6,6 +6,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/responsive/adaptive_scaffold.dart';
 import '../core/responsive/responsive_scope.dart';
+import '../core/storage/user_settings_storage.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/font_scale_controller.dart';
 import '../core/theme/theme_controller.dart';
@@ -13,6 +14,8 @@ import '../features/azkar/data/azkar_repository.dart';
 import '../features/azkar/presentation/pages/azkar_page.dart';
 import '../features/hadith/data/hadith_repository.dart';
 import '../features/hadith/presentation/pages/hadith_page.dart';
+import '../features/quran/audio/audio_offline_manager.dart';
+import '../features/quran/audio/quran_audio_controller.dart';
 import '../features/quran/data/quran_repository.dart';
 import '../features/quran/data/tafsir_offline_manager.dart';
 import '../features/quran/presentation/controllers/quran_reader_controller.dart';
@@ -54,6 +57,12 @@ class _QuranKareemAppState extends State<QuranKareemApp> {
     unawaited(AzkarRepository.instance.ensureLoaded());
     unawaited(HadithRepository.instance.ensureLoaded());
     unawaited(TafsirOfflineManager.instance.init());
+    QuranAudioController.instance.syncFromStorage();
+    unawaited(
+      AudioOfflineManager.instance.init(
+        initialReciterId: UserSettingsStorage.instance.audioReciterId,
+      ),
+    );
   }
 
   @override
@@ -74,7 +83,7 @@ class _QuranKareemAppState extends State<QuranKareemApp> {
           listenable: _themeController,
           builder: (context, _) {
             return MaterialApp(
-              title: 'القرآن الكريم والأذكار',
+              title: 'مؤمن',
               debugShowCheckedModeBanner: false,
               scrollBehavior: const AdaptiveScrollBehavior(),
               locale: const Locale('ar'),

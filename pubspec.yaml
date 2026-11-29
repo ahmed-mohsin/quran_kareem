@@ -39,10 +39,15 @@ dependencies:
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.6
   path_provider: ^2.1.6
+  flutter_native_splash: ^2.4.7
+  just_audio: ^0.10.6
+  audio_service: ^0.18.19
+  audio_session: ^0.2.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.14.4
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -63,6 +68,9 @@ flutter:
   uses-material-design: true
 
   assets:
+    - assets/icon/mumin_icon.png
+    - assets/icon/mumin_logo_transparent.png
+    - assets/icon/mumin_logo.svg
     - assets/quran/quran_mushaf_604.json
     - assets/azkar/hisn_almuslim.json
     - assets/hadith/nawawi_40.json
@@ -123,3 +131,39 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  image_path: "assets/icon/mumin_icon.png"
+  adaptive_icon_background: "#0E5A4A"
+  adaptive_icon_foreground: "assets/icon/mumin_adaptive_foreground.png"
+  web:
+    generate: true
+    image_path: "assets/icon/mumin_icon.png"
+    background_color: "#0E5A4A"
+    theme_color: "#0E5A4A"
+  windows:
+    generate: true
+    image_path: "assets/icon/mumin_icon.png"
+    icon_size: 256
+  macos:
+    generate: true
+    image_path: "assets/icon/mumin_icon_macos.png"
+
+flutter_native_splash:
+  color: "#0E5A4A"
+  color_dark: "#083A30"
+  image: "assets/icon/mumin_logo_transparent.png"
+  image_dark: "assets/icon/mumin_logo_transparent.png"
+  android: true
+  ios: true
+  web: true
+  android_12:
+    color: "#0E5A4A"
+    color_dark: "#083A30"
+    image: "assets/icon/mumin_splash_android12.png"
+    image_dark: "assets/icon/mumin_splash_android12.png"
+    icon_background_color: "#0E5A4A"
+    icon_background_color_dark: "#083A30"

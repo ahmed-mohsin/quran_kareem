@@ -145,6 +145,34 @@ class QuranRepository extends ChangeNotifier {
         SampleMushafRepository.fallbackPage(clamped);
   }
 
+  /// إرجاع بيانات آية محددة بالضبط عبر كامل المصحف (أو صفحات البذور المبدئية)
+  AyahSearchResult? getAyah(int surahNumber, int ayahNumber) {
+    final key = '$surahNumber:$ayahNumber';
+    if (_flatAyahs.isNotEmpty) {
+      final idx = _flatIndexByKey[key];
+      if (idx == null) return null;
+      return _flatAyahs[idx];
+    }
+
+    for (final page in const [1, 2]) {
+      final pageData = SampleMushafRepository.fallbackPage(page);
+      for (final section in pageData.sections) {
+        if (section.surahNumber != surahNumber) continue;
+        for (final ayah in section.verses) {
+          if (ayah.number == ayahNumber) {
+            return AyahSearchResult(
+              pageNumber: page,
+              surahNumber: section.surahNumber,
+              surahName: section.surahName,
+              ayah: ayah,
+            );
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   /// إرجاع الآية السابقة أو التالية بالنسبة لآية محددة عبر كامل المصحف (أو صفحات البذور المبدئية)
   AyahSearchResult? getAdjacentAyah({
     required int surahNumber,

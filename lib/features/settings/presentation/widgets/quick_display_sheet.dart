@@ -149,6 +149,9 @@ class _QuickDisplayPanel extends StatelessWidget {
                       final layoutSection = _SpreadLayoutSection(
                         responsiveController: responsiveController,
                       );
+                      final bottomBarToggleSection = _ReaderBottomBarToggleCard(
+                        responsiveController: responsiveController,
+                      );
                       final presetsSection = _DevicePresetsSection(
                         responsiveController: responsiveController,
                       );
@@ -180,6 +183,8 @@ class _QuickDisplayPanel extends StatelessWidget {
                                       const SizedBox(height: 14),
                                       layoutSection,
                                       const SizedBox(height: 14),
+                                      bottomBarToggleSection,
+                                      const SizedBox(height: 14),
                                       presetsSection,
                                     ],
                                   ),
@@ -199,6 +204,8 @@ class _QuickDisplayPanel extends StatelessWidget {
                                 fontsSection,
                                 const SizedBox(height: 16),
                                 layoutSection,
+                                const SizedBox(height: 16),
+                                bottomBarToggleSection,
                                 const SizedBox(height: 16),
                                 presetsSection,
                               ],
@@ -427,6 +434,46 @@ class _SpreadLayoutSection extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+class _ReaderBottomBarToggleCard extends StatelessWidget {
+  const _ReaderBottomBarToggleCard({required this.responsiveController});
+
+  final ResponsiveController responsiveController;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: SwitchListTile.adaptive(
+        key: const ValueKey('toggle_reader_bottom_bar_switch'),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: Text(
+          'شريط أدوات القارئ السفلي',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        subtitle: Text(
+          'إظهار أو إخفاء شريط السور والتنقل والأدوات',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: colorScheme.onSurfaceVariant,
+          ),
+        ),
+        value: responsiveController.showReaderBottomBar,
+        onChanged: responsiveController.setShowReaderBottomBar,
+      ),
     );
   }
 }

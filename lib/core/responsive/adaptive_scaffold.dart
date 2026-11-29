@@ -106,13 +106,9 @@ class AdaptiveAppShell extends StatelessWidget {
                     onDestinationSelected: onDestinationSelected,
                     labelType: NavigationRailLabelType.all,
                     minWidth: _railWidth,
-                    leading: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Icon(
-                        Icons.auto_stories_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                        size: 28,
-                      ),
+                    leading: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: _AppBrandIcon(size: 34, borderRadius: 10),
                     ),
                     trailing: (compactRailFooter ?? sidebarFooter) != null
                         ? Expanded(
@@ -282,31 +278,20 @@ class _ExtendedDesktopSidebar extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: colorScheme.primary.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(
-                        Icons.auto_stories_rounded,
-                        color: colorScheme.primary,
-                      ),
-                    ),
+                    const _AppBrandIcon(size: 40, borderRadius: 12),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'القرآن الكريم',
+                            'مؤمن',
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
                           ),
                           Text(
-                            'والأذكار اليومية',
+                            'القرآن الكريم والأذكار',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: colorScheme.onSurfaceVariant,
                             ),
@@ -673,4 +658,39 @@ Future<void> _showHijriDateDialog(BuildContext context) {
       );
     },
   );
+}
+
+/// أيقونة شعار تطبيق مؤمن في الشريط الجانبي مع بديل احتياطي عند تعذر تحميل الصورة
+class _AppBrandIcon extends StatelessWidget {
+  const _AppBrandIcon({required this.size, required this.borderRadius});
+
+  final double size;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: Image.asset(
+        'assets/icon/mumin_icon.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            color: colorScheme.primary.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(borderRadius),
+          ),
+          child: Icon(
+            Icons.auto_stories_rounded,
+            color: colorScheme.primary,
+            size: size * 0.62,
+          ),
+        ),
+      ),
+    );
+  }
 }

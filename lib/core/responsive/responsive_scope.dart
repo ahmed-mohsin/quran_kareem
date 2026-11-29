@@ -12,20 +12,26 @@ import 'screen_type.dart';
 class ResponsiveController extends ChangeNotifier {
   ResponsiveController({
     SpreadPreference? initialSpreadPreference,
+    bool? initialShowReaderBottomBar,
     bool persist = true,
   }) : _spreadPreference =
            initialSpreadPreference ??
            UserSettingsStorage.instance.spreadPreference,
+       _showReaderBottomBar =
+           initialShowReaderBottomBar ??
+           UserSettingsStorage.instance.showReaderBottomBar,
        _persist = persist;
 
   final bool _persist;
   SpreadPreference _spreadPreference;
   SimulatedDevicePreset _devicePreset = SimulatedDevicePreset.realDevice;
   bool _immersiveReading = false;
+  bool _showReaderBottomBar;
 
   SpreadPreference get spreadPreference => _spreadPreference;
   SimulatedDevicePreset get devicePreset => _devicePreset;
   bool get immersiveReading => _immersiveReading;
+  bool get showReaderBottomBar => _showReaderBottomBar;
 
   void setSpreadPreference(SpreadPreference preference) {
     if (_spreadPreference == preference) return;
@@ -50,6 +56,17 @@ class ResponsiveController extends ChangeNotifier {
     _applySystemUiMode();
     notifyListeners();
   }
+
+  void setShowReaderBottomBar(bool value) {
+    if (_showReaderBottomBar == value) return;
+    _showReaderBottomBar = value;
+    notifyListeners();
+    if (_persist) {
+      unawaited(UserSettingsStorage.instance.setShowReaderBottomBar(value));
+    }
+  }
+
+  void toggleReaderBottomBar() => setShowReaderBottomBar(!_showReaderBottomBar);
 
   /// إخفاء شريط الحالة وأزرار النظام في وضع ملء الشاشة ليملأ المصحف الشاشة بالكامل
   void _applySystemUiMode() {

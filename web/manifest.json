@@ -1,11 +1,11 @@
 {
-    "name": "quran_kareem",
-    "short_name": "quran_kareem",
+    "name": "مؤمن — القرآن الكريم والأذكار",
+    "short_name": "مؤمن",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#0E5A4A",
+    "theme_color": "#0E5A4A",
+    "description": "تطبيق مؤمن للقرآن الكريم والأذكار والأحاديث النبوية",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

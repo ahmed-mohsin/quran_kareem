@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import '../../../core/storage/user_settings_storage.dart';
 import 'kids_tafsir_data.dart';
 import 'quran_api_service.dart';
 import 'tafsir_offline_store.dart';
@@ -45,9 +47,21 @@ class TafsirOfflineManager extends ChangeNotifier {
 
   static const String _shaarawySurahPrefix = '__surah_';
 
+  /// التفاسير الخفيفة التي تُحمَّل تلقائياً بشكل صامت عند أول تشغيل (إجمالي ~١٠ م.ب مضغوطة)
+  static const List<TafsirSource> silentInitialSources = <TafsirSource>[
+    TafsirSource.muyassar,
+    TafsirSource.mukhtasar,
+    TafsirSource.wordMeanings,
+    TafsirSource.jalalayn,
+    TafsirSource.saadi,
+    TafsirSource.tadabbur,
+    TafsirSource.wasit,
+  ];
+
   TafsirOfflineStore _store = createTafsirOfflineStore();
   bool _initialized = false;
   Future<void>? _initFuture;
+  bool _silentDownloadRunning = false;
 
   final Set<String> _storedKeys = <String>{};
   final Map<String, Map<String, String>> _loadedBooks =
@@ -55,8 +69,10 @@ class TafsirOfflineManager extends ChangeNotifier {
   final Map<TafsirSource, TafsirDownloadProgress> _activeDownloads =
       <TafsirSource, TafsirDownloadProgress>{};
   final Set<TafsirSource> _dismissedPrompts = <TafsirSource>{};
+  final Set<TafsirSource> _silentCancelledSources = <TafsirSource>{};
 
   bool get supportsPersistentFiles => _store.supportsPersistentFiles;
+  bool get isSilentDownloadRunning => _silentDownloadRunning;
 
   /// تهيئة قائمة الكتب المحفوظة عند بدء التشغيل
   Future<void> init({bool force = false}) {
@@ -201,8 +217,25 @@ class TafsirOfflineManager extends ChangeNotifier {
     if (isDownloading(source)) return false;
 
     if (source == TafsirSource.kids) {
+      _silentCancelledSources.addAll(const [
+        TafsirSource.mukhtasar,
+        TafsirSource.wordMeanings,
+      ]);
+      unawaited(
+        UserSettingsStorage.instance.clearTafsirUserDeleted(
+          TafsirSource.mukhtasar.name,
+        ),
+      );
+      unawaited(
+        UserSettingsStorage.instance.clearTafsirUserDeleted(
+          TafsirSource.wordMeanings.name,
+        ),
+      );
       return _downloadKidsOfflineBundle(client: client);
     }
+
+    _silentCancelledSources.add(source);
+    unawaited(UserSettingsStorage.instance.clearTafsirUserDeleted(source.name));
 
     final slug = source.spa5kSlug;
     if (slug == null) return false;
@@ -472,13 +505,122 @@ class TafsirOfflineManager extends ChangeNotifier {
     }
   }
 
+  /// تحميل صامت في الخلفية للتفاسير الخفيفة (< ١٠ م.ب مضغوطة) عند أول تشغيل للتطبيق
+  Future<void> startSilentInitialDownloadIfNeeded({
+    http.Client? client,
+    Duration initialDelay = const Duration(seconds: 2),
+    Duration batchYield = const Duration(milliseconds: 80),
+    bool ignorePersistenceCheck = false,
+  }) async {
+    if (_silentDownloadRunning) return;
+    if (!ignorePersistenceCheck && !supportsPersistentFiles) return;
+    if (UserSettingsStorage.instance.silentInitialTafsirsDone) return;
+
+    _silentDownloadRunning = true;
+    final ownClient = client == null;
+    final httpClient = client ?? http.Client();
+
+    try {
+      await init();
+      if (initialDelay > Duration.zero) {
+        await Future<void>.delayed(initialDelay);
+      }
+
+      for (final source in silentInitialSources) {
+        final deleted = UserSettingsStorage.instance.userDeletedTafsirs;
+        if (isDownloaded(source) ||
+            deleted.contains(source.name) ||
+            isDownloading(source) ||
+            _silentCancelledSources.contains(source)) {
+          continue;
+        }
+
+        final slug = source.spa5kSlug;
+        if (slug == null) continue;
+
+        final entries = <String, String>{};
+        var loadedSurahs = 0;
+        var aborted = false;
+        const totalSurahs = 114;
+        const batchSize = 3;
+
+        for (int start = 1; start <= totalSurahs; start += batchSize) {
+          if (isDownloading(source) ||
+              _silentCancelledSources.contains(source)) {
+            aborted = true;
+            break;
+          }
+
+          final end = (start + batchSize - 1).clamp(1, totalSurahs);
+          final counts = await Future.wait<int>([
+            for (int surah = start; surah <= end; surah++)
+              _fetchSpa5kSurahIntoMap(
+                httpClient: httpClient,
+                slug: slug,
+                surahNumber: surah,
+                targetMap: entries,
+              ),
+          ]);
+
+          final batchLoaded = counts.where((c) => c > 0).length;
+          if (start == 1 && batchLoaded == 0) {
+            // لا يوجد اتصال بالشبكة حالياً: نتوقف بهدوء ونعيد المحاولة في التشغيل القادم
+            return;
+          }
+          loadedSurahs += batchLoaded;
+
+          if (batchYield > Duration.zero && end < totalSurahs) {
+            await Future<void>.delayed(batchYield);
+          }
+        }
+
+        if (aborted ||
+            isDownloading(source) ||
+            _silentCancelledSources.contains(source)) {
+          continue;
+        }
+
+        if (loadedSurahs >= 110 && entries.isNotEmpty) {
+          await _store.writeBook(source.name, entries);
+          _storedKeys.add(source.name);
+          notifyListeners();
+        }
+      }
+
+      final deleted = UserSettingsStorage.instance.userDeletedTafsirs;
+      final allHandled = silentInitialSources.every(
+        (s) => isDownloaded(s) || deleted.contains(s.name),
+      );
+      if (allHandled) {
+        await UserSettingsStorage.instance.setSilentInitialTafsirsDone(true);
+      }
+    } catch (_) {
+      // نتجاهل الأخطاء المؤقتة بصمت ليكمل التحميل في التشغيل القادم
+    } finally {
+      _silentDownloadRunning = false;
+      if (ownClient) httpClient.close();
+    }
+  }
+
   /// حذف النسخة المحفوظة لتوفير المساحة
   Future<void> deleteDownloadedTafsir(TafsirSource source) async {
     if (source == TafsirSource.kids) {
+      _silentCancelledSources.addAll(const [
+        TafsirSource.mukhtasar,
+        TafsirSource.wordMeanings,
+      ]);
       await _deleteSingleBook(TafsirSource.mukhtasar.name);
       await _deleteSingleBook(TafsirSource.wordMeanings.name);
+      await UserSettingsStorage.instance.markTafsirUserDeleted(
+        TafsirSource.mukhtasar.name,
+      );
+      await UserSettingsStorage.instance.markTafsirUserDeleted(
+        TafsirSource.wordMeanings.name,
+      );
     } else {
+      _silentCancelledSources.add(source);
       await _deleteSingleBook(source.name);
+      await UserSettingsStorage.instance.markTafsirUserDeleted(source.name);
     }
     QuranApiService.instance.clearMemoryCacheFor(source);
     notifyListeners();
@@ -504,10 +646,12 @@ class TafsirOfflineManager extends ChangeNotifier {
     _store = store ?? InMemoryTafsirOfflineStore();
     _initialized = false;
     _initFuture = null;
+    _silentDownloadRunning = false;
     _storedKeys.clear();
     _loadedBooks.clear();
     _activeDownloads.clear();
     _dismissedPrompts.clear();
+    _silentCancelledSources.clear();
     await init(force: true);
   }
 }

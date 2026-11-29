@@ -7,6 +7,12 @@ class MainFlutterWindow: NSWindow {
     let windowFrame = self.frame
     self.contentViewController = flutterViewController
     self.setFrame(windowFrame, display: true)
+    self.backgroundColor = NSColor(
+      red: 14.0 / 255.0,
+      green: 90.0 / 255.0,
+      blue: 74.0 / 255.0,
+      alpha: 1.0
+    )
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 

@@ -13,11 +13,15 @@ import '../../../../core/theme/theme_controller.dart';
 import '../../../../core/widgets/anchored_sub_icons_button.dart';
 import '../../../../core/widgets/page_flip/mushaf_book_view.dart';
 import '../../../settings/presentation/widgets/quick_display_sheet.dart';
+import '../../audio/audio_offline_manager.dart';
+import '../../audio/quran_audio_controller.dart';
 import '../../data/quran_repository.dart';
 import '../../data/sample_mushaf_pages.dart';
 import '../controllers/quran_reader_controller.dart';
 import '../widgets/ayah_action_popover.dart';
 import '../widgets/mushaf_page_card.dart';
+import '../widgets/quran_audio_mini_player.dart';
+import '../widgets/quran_audio_sheets.dart';
 import '../widgets/surah_index_view.dart';
 
 /// شاشة قراءة القرآن الكريم الرئيسية:
@@ -43,10 +47,47 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
   AyahTapSelection? _selectedAyah;
 
   @override
+  void initState() {
+    super.initState();
+    QuranAudioController.instance.addListener(_onAudioControllerChanged);
+  }
+
+  @override
   void dispose() {
+    QuranAudioController.instance.removeListener(_onAudioControllerChanged);
     _hudTimer?.cancel();
     _keyboardFocusNode.dispose();
     super.dispose();
+  }
+
+  void _onAudioControllerChanged() {
+    if (!mounted) return;
+    final audio = QuranAudioController.instance;
+
+    final notice = audio.statusNotice;
+    if (notice != null) {
+      audio.clearStatusNotice();
+      _showStatusHud(notice, icon: Icons.bedtime_rounded);
+    }
+
+    final currentAyah = audio.currentAyah;
+    if (audio.autoFlipPage && audio.isPlaying && currentAyah != null) {
+      final layout = ResponsiveScope.of(context);
+      final currentPage = widget.readerController.currentPage;
+      final targetPage = currentAyah.pageNumber;
+      if (layout.isDualPage) {
+        final spreadStart = (currentPage - 1) ~/ 2 * 2 + 1;
+        final spreadEnd = (spreadStart + 1).clamp(
+          1,
+          SampleMushafRepository.totalMushafPages,
+        );
+        if (targetPage < spreadStart || targetPage > spreadEnd) {
+          widget.readerController.goToPage(targetPage);
+        }
+      } else if (targetPage != currentPage) {
+        widget.readerController.goToPage(targetPage);
+      }
+    }
   }
 
   void _showStatusHud(
@@ -148,12 +189,17 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
     final fontController = FontScaleScope.of(context);
     final mushafColors = MushafThemeColors.of(context);
     final immersive = responsiveController.immersiveReading;
+    final audioController = QuranAudioController.instance;
+    final showBottomBar =
+        !immersive && responsiveController.showReaderBottomBar;
 
     return ListenableBuilder(
       listenable: Listenable.merge([
         widget.readerController,
         fontController,
         QuranRepository.instance,
+        audioController,
+        AudioOfflineManager.instance,
       ]),
       builder: (context, _) {
         final currentPage = widget.readerController.currentPage;
@@ -182,35 +228,7 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
               bottom: !immersive,
               child: Column(
                 children: [
-                  // 1. الشريط العلوي مع اختيار السورة السريع + أزرار (+ / -) للخط وعجلة الماوس
-                  AnimatedCrossFade(
-                    duration: const Duration(milliseconds: 220),
-                    crossFadeState: immersive
-                        ? CrossFadeState.showSecond
-                        : CrossFadeState.showFirst,
-                    firstChild: _ReaderTopToolbar(
-                      surahName: currentPageData.headerSurahsLabel,
-                      pageRangeLabel: pageRangeLabel,
-                      themeController: themeController,
-                      fontController: fontController,
-                      onFontChanged: _triggerFontHud,
-                      onOpenSurahPicker: () {
-                        _clearSelectedAyah();
-                        showQuickSurahIndexModal(
-                          context: context,
-                          currentPage: currentPage,
-                          onSelectPage: widget.readerController.goToPage,
-                        );
-                      },
-                      onToggleImmersive: () {
-                        _clearSelectedAyah();
-                        responsiveController.toggleImmersiveReading();
-                      },
-                    ),
-                    secondChild: const SizedBox(width: double.infinity),
-                  ),
-
-                  // 2. مساحة المصحف الشريف + القائمة العرضية العائمة للآية + مؤشر الحالة (HUD)
+                  // 1. مساحة المصحف الشريف + القائمة العرضية العائمة للآية + مؤشر الحالة (HUD)
                   Expanded(
                     child: LayoutBuilder(
                       builder: (context, readerConstraints) {
@@ -269,6 +287,8 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                         pageData: data,
                                         isRightPage: isRightPage,
                                         selectedAyahKey: selectedAyah?.key,
+                                        playingAyahKey:
+                                            audioController.activeAyahKey,
                                         bookmarkedAyahKeys: widget
                                             .readerController
                                             .bookmarkedAyahKeys,
@@ -333,9 +353,16 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                   );
                                 },
                                 onPlayAyah: () {
+                                  final target = selectedAyah;
                                   _clearSelectedAyah();
+                                  unawaited(
+                                    audioController.playAyah(
+                                      surahNumber: target.surahNumber,
+                                      ayahNumber: target.ayah.number,
+                                    ),
+                                  );
                                   _showStatusHud(
-                                    'جاري تلاوة ${selectedAyah.surahName} • آية ${toArabicDigits(selectedAyah.ayah.number)}',
+                                    'جاري تلاوة ${target.surahName} • آية ${toArabicDigits(target.ayah.number)}',
                                     icon: Icons.play_arrow_rounded,
                                   );
                                 },
@@ -375,42 +402,106 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                               ),
                             ),
 
-                            // زر عائم لإغلاق وضع ملء الشاشة (القراءة الغامرة)
-                            if (immersive)
-                              // زر الخروج في منتصف أسفل الشاشة فوق النص مباشرة
+                            // كبسولة التلاوة المصغرة في وضع ملء الشاشة (أسفل يمين الشاشة)
+                            if (immersive && audioController.hasActiveSession)
                               Positioned(
-                                bottom: 40,
-                                left: 0,
-                                right: 0,
-                                child: Center(
-                                  child: Tooltip(
-                                    message: 'إنهاء ملء الشاشة',
-                                    child: Material(
-                                      color: context.colors.cardBg.withValues(
-                                        alpha: 0.90,
+                                bottom: 14,
+                                right: 14,
+                                child: ImmersiveAudioFloatingPill(
+                                  audioController: audioController,
+                                ),
+                              ),
+
+                            // زر عائم لإغلاق وضع ملء الشاشة (القراءة الغامرة) في أسفل يسار الشاشة
+                            if (immersive)
+                              Positioned(
+                                bottom: 14,
+                                left: 14,
+                                child: Tooltip(
+                                  message: 'إنهاء ملء الشاشة',
+                                  child: Material(
+                                    color: context.colors.cardBg.withValues(
+                                      alpha: 0.90,
+                                    ),
+                                    shape: const CircleBorder(),
+                                    elevation: 3,
+                                    child: InkWell(
+                                      key: const ValueKey(
+                                        'exit_fullscreen_btn',
                                       ),
-                                      shape: const CircleBorder(),
-                                      elevation: 3,
-                                      child: InkWell(
-                                        key: const ValueKey(
-                                          'exit_fullscreen_btn',
+                                      customBorder: const CircleBorder(),
+                                      onTap: () => responsiveController
+                                          .setImmersiveReading(false),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(9),
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: context.colors.cardBorder,
+                                          ),
                                         ),
-                                        customBorder: const CircleBorder(),
-                                        onTap: () => responsiveController
-                                            .setImmersiveReading(false),
-                                        child: Container(
-                                          padding: const EdgeInsets.all(9),
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            border: Border.all(
+                                        child: Icon(
+                                          Icons.fullscreen_exit_rounded,
+                                          size: 22,
+                                          color: context.colors.navActive,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+
+                            // زر عائم لإظهار شريط الأدوات السفلي عند إخفائه يدوياً في أسفل يسار الشاشة
+                            if (!immersive && !showBottomBar)
+                              Positioned(
+                                bottom: 12,
+                                left: 14,
+                                child: Tooltip(
+                                  message: 'إظهار شريط الأدوات',
+                                  child: Material(
+                                    color: context.colors.cardBg.withValues(
+                                      alpha: 0.90,
+                                    ),
+                                    shape: const StadiumBorder(),
+                                    elevation: 3,
+                                    child: InkWell(
+                                      key: const ValueKey(
+                                        'show_reader_bar_btn',
+                                      ),
+                                      customBorder: const StadiumBorder(),
+                                      onTap: () => responsiveController
+                                          .setShowReaderBottomBar(true),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
+                                        ),
+                                        decoration: ShapeDecoration(
+                                          shape: StadiumBorder(
+                                            side: BorderSide(
                                               color: context.colors.cardBorder,
                                             ),
                                           ),
-                                          child: Icon(
-                                            Icons.fullscreen_exit_rounded,
-                                            size: 22,
-                                            color: context.colors.navActive,
-                                          ),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.keyboard_arrow_up_rounded,
+                                              size: 20,
+                                              color: context.colors.navActive,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              'الأدوات',
+                                              style: TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color:
+                                                    context.colors.textPrimary,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),
@@ -423,32 +514,135 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                     ),
                   ),
 
-                  // 3. الشريط السفلي التفاعلي: تنقل الصفحات + أيقونات تنبثق فوق كل منها مجموعة أيقونات فرعية
-                  AnimatedCrossFade(
+                  // 2. مشغل التلاوة المصغر (يظهر أعلى شريط التحكم عند وجود تلاوة نشطة)
+                  AnimatedSwitcher(
                     duration: const Duration(milliseconds: 220),
-                    crossFadeState: immersive
-                        ? CrossFadeState.showSecond
-                        : CrossFadeState.showFirst,
-                    firstChild: _ReaderBottomControls(
-                      currentPage: currentPage,
-                      totalPages: SampleMushafRepository.totalMushafPages,
-                      fontController: fontController,
-                      themeController: themeController,
-                      onFontChanged: _triggerFontHud,
-                      onPrevious: () {
-                        _clearSelectedAyah();
-                        _bookController.previous();
-                      },
-                      onNext: () {
-                        _clearSelectedAyah();
-                        _bookController.next();
-                      },
-                      onJumpToPage: (page) {
-                        _clearSelectedAyah();
-                        widget.readerController.goToPage(page);
-                      },
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => SizeTransition(
+                      sizeFactor: animation,
+                      axisAlignment: 1.0,
+                      child: FadeTransition(opacity: animation, child: child),
                     ),
-                    secondChild: const SizedBox(width: double.infinity),
+                    child: !immersive && audioController.hasActiveSession
+                        ? QuranAudioMiniPlayer(
+                            audioController: audioController,
+                            onOpenReciterPicker: () => showReciterPickerSheet(
+                              context,
+                              currentPage: currentPage,
+                              currentSurahNumber:
+                                  currentPageData.primarySurahNumber,
+                            ),
+                            onOpenRepeatSheet: () => showHifzRepeatSheet(
+                              context,
+                              currentPage: currentPage,
+                            ),
+                            onOpenSleepTimerSheet: () =>
+                                showSleepTimerSheet(context),
+                            onOpenDownloadsSheet: () => showAudioDownloadsSheet(
+                              context,
+                              currentSurahNumber:
+                                  currentPageData.primarySurahNumber,
+                              currentPage: currentPage,
+                            ),
+                          )
+                        : const SizedBox.shrink(
+                            key: ValueKey('hidden_audio_mini_player'),
+                          ),
+                  ),
+
+                  // 3. الشريط السفلي الموحّد: السورة + تنقل الصفحات + الخط + الأدوات والثيمات
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => SizeTransition(
+                      sizeFactor: animation,
+                      axisAlignment: -1.0,
+                      child: FadeTransition(opacity: animation, child: child),
+                    ),
+                    child: showBottomBar
+                        ? _ReaderBottomControls(
+                            key: const ValueKey('reader_bottom_controls'),
+                            surahName: currentPageData.headerSurahsLabel,
+                            pageRangeLabel: pageRangeLabel,
+                            currentPage: currentPage,
+                            totalPages: SampleMushafRepository.totalMushafPages,
+                            fontController: fontController,
+                            themeController: themeController,
+                            onFontChanged: _triggerFontHud,
+                            onOpenSurahPicker: () {
+                              _clearSelectedAyah();
+                              showQuickSurahIndexModal(
+                                context: context,
+                                currentPage: currentPage,
+                                onSelectPage: widget.readerController.goToPage,
+                              );
+                            },
+                            onToggleImmersive: () {
+                              _clearSelectedAyah();
+                              responsiveController.toggleImmersiveReading();
+                            },
+                            onTogglePlayAudio: () {
+                              _clearSelectedAyah();
+                              unawaited(
+                                audioController.togglePlayPause(
+                                  fallbackPageNumber: currentPage,
+                                ),
+                              );
+                            },
+                            onOpenReciterPicker: () {
+                              _clearSelectedAyah();
+                              showReciterPickerSheet(
+                                context,
+                                currentPage: currentPage,
+                                currentSurahNumber:
+                                    currentPageData.primarySurahNumber,
+                              );
+                            },
+                            onOpenRepeatSheet: () {
+                              _clearSelectedAyah();
+                              showHifzRepeatSheet(
+                                context,
+                                currentPage: currentPage,
+                              );
+                            },
+                            onOpenSleepTimerSheet: () {
+                              _clearSelectedAyah();
+                              showSleepTimerSheet(context);
+                            },
+                            onOpenAudioDownloadsSheet: () {
+                              _clearSelectedAyah();
+                              showAudioDownloadsSheet(
+                                context,
+                                currentSurahNumber:
+                                    currentPageData.primarySurahNumber,
+                                currentPage: currentPage,
+                              );
+                            },
+                            isAudioPlaying: audioController.isPlaying,
+                            onHideBar: () {
+                              _clearSelectedAyah();
+                              responsiveController.setShowReaderBottomBar(
+                                false,
+                              );
+                            },
+                            onPrevious: () {
+                              _clearSelectedAyah();
+                              _bookController.previous();
+                            },
+                            onNext: () {
+                              _clearSelectedAyah();
+                              _bookController.next();
+                            },
+                            onJumpToPage: (page) {
+                              _clearSelectedAyah();
+                              widget.readerController.goToPage(page);
+                            },
+                          )
+                        : const SizedBox.shrink(
+                            key: ValueKey('hidden_bottom_bar'),
+                          ),
                   ),
                 ],
               ),
@@ -456,152 +650,6 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
           ),
         );
       },
-    );
-  }
-}
-
-class _ReaderTopToolbar extends StatelessWidget {
-  const _ReaderTopToolbar({
-    required this.surahName,
-    required this.pageRangeLabel,
-    required this.themeController,
-    required this.fontController,
-    required this.onFontChanged,
-    required this.onOpenSurahPicker,
-    required this.onToggleImmersive,
-  });
-
-  final String surahName;
-  final String pageRangeLabel;
-  final ThemeController themeController;
-  final FontScaleController fontController;
-  final VoidCallback onFontChanged;
-  final VoidCallback onOpenSurahPicker;
-  final VoidCallback onToggleImmersive;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final layout = ResponsiveScope.of(context);
-    final isCompact = layout.screenSize.width < 520;
-
-    return Container(
-      margin: EdgeInsets.fromLTRB(
-        layout.horizontalPadding * 0.65,
-        8,
-        layout.horizontalPadding * 0.65,
-        2,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.94),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Row(
-        children: [
-          // النقر على اسم السورة يفتح فهرس السور والأجزاء السريع
-          Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: onOpenSurahPicker,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.menu_book_rounded,
-                      color: colorScheme.primary,
-                      size: 21,
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  surahName,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
-                                color: colorScheme.primary,
-                              ),
-                            ],
-                          ),
-                          Text(
-                            '$pageRangeLabel • ${layout.mushafSpreadMode.labelAr}',
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          // أداة (+ / -) لتكبير وتصغير الخط (تعمل بالنقر وبعجلة الماوس مباشرة)
-          _FontPlusMinusPill(
-            fontController: fontController,
-            showPercentage: !isCompact,
-            onChanged: onFontChanged,
-          ),
-          const SizedBox(width: 4),
-
-          if (!isCompact) ...[
-            Tooltip(
-              message: 'تغيير الثيم (${themeController.mode.labelAr})',
-              child: ActionChip(
-                avatar: Icon(
-                  themeController.mode.icon,
-                  size: 16,
-                  color: colorScheme.primary,
-                ),
-                label: Text(themeController.mode.labelAr),
-                onPressed: themeController.cycleMode,
-              ),
-            ),
-            const SizedBox(width: 2),
-          ] else
-            IconButton(
-              tooltip: 'تغيير الثيم (${themeController.mode.labelAr})',
-              visualDensity: VisualDensity.compact,
-              onPressed: themeController.cycleMode,
-              icon: Icon(themeController.mode.icon, size: 20),
-            ),
-
-          IconButton(
-            tooltip: 'إعدادات العرض ومحاكي الشاشات',
-            visualDensity: VisualDensity.compact,
-            onPressed: () => showQuickDisplaySheet(context),
-            icon: const Icon(Icons.tune_rounded, size: 20),
-          ),
-
-          IconButton(
-            tooltip: 'وضع القراءة الغامرة',
-            visualDensity: VisualDensity.compact,
-            onPressed: onToggleImmersive,
-            icon: const Icon(Icons.fullscreen_rounded, size: 20),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -775,31 +823,55 @@ class _StatusHudBadge extends StatelessWidget {
 
 class _ReaderBottomControls extends StatelessWidget {
   const _ReaderBottomControls({
+    super.key,
+    required this.surahName,
+    required this.pageRangeLabel,
     required this.currentPage,
     required this.totalPages,
     required this.fontController,
     required this.themeController,
     required this.onFontChanged,
+    required this.onOpenSurahPicker,
+    required this.onToggleImmersive,
+    required this.onTogglePlayAudio,
+    required this.onOpenReciterPicker,
+    required this.onOpenRepeatSheet,
+    required this.onOpenSleepTimerSheet,
+    required this.onOpenAudioDownloadsSheet,
+    required this.isAudioPlaying,
+    required this.onHideBar,
     required this.onPrevious,
     required this.onNext,
     required this.onJumpToPage,
   });
 
+  final String surahName;
+  final String pageRangeLabel;
   final int currentPage;
   final int totalPages;
   final FontScaleController fontController;
   final ThemeController themeController;
   final VoidCallback onFontChanged;
+  final VoidCallback onOpenSurahPicker;
+  final VoidCallback onToggleImmersive;
+  final VoidCallback onTogglePlayAudio;
+  final VoidCallback onOpenReciterPicker;
+  final VoidCallback onOpenRepeatSheet;
+  final VoidCallback onOpenSleepTimerSheet;
+  final VoidCallback onOpenAudioDownloadsSheet;
+  final bool isAudioPlaying;
+  final VoidCallback onHideBar;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final ValueChanged<int> onJumpToPage;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
     final layout = ResponsiveScope.of(context);
 
-    // مجموعات الأيقونات القابلة للتوسع لأعلى (بما فيها الثيمات الخمسة الموحدة)
+    // مجموعات الأيقونات القابلة للتوسع لأعلى (بما فيها الثيمات الستة الموحدة دون تكرار)
     final actionGroups = <ExpandableActionGroup>[
       const ExpandableActionGroup(
         id: 'study',
@@ -811,17 +883,40 @@ class _ReaderBottomControls extends StatelessWidget {
           SubActionIconItem(icon: Icons.search_rounded, tooltip: 'بحث الآيات'),
         ],
       ),
-      const ExpandableActionGroup(
+      ExpandableActionGroup(
         id: 'audio',
-        icon: Icons.headphones_rounded,
+        icon: isAudioPlaying
+            ? Icons.graphic_eq_rounded
+            : Icons.headphones_rounded,
         tooltip: 'التلاوة الصوتية',
         subIcons: [
-          SubActionIconItem(icon: Icons.play_arrow_rounded, tooltip: 'تشغيل'),
+          SubActionIconItem(
+            icon: isAudioPlaying
+                ? Icons.pause_rounded
+                : Icons.play_arrow_rounded,
+            tooltip: isAudioPlaying ? 'إيقاف مؤقت' : 'تشغيل التلاوة',
+            onTap: onTogglePlayAudio,
+          ),
           SubActionIconItem(
             icon: Icons.record_voice_over_rounded,
-            tooltip: 'القارئ',
+            tooltip: 'القارئ والسرعة',
+            onTap: onOpenReciterPicker,
           ),
-          SubActionIconItem(icon: Icons.repeat_rounded, tooltip: 'تكرار الحفظ'),
+          SubActionIconItem(
+            icon: Icons.repeat_rounded,
+            tooltip: 'تكرار الحفظ',
+            onTap: onOpenRepeatSheet,
+          ),
+          SubActionIconItem(
+            icon: Icons.bedtime_rounded,
+            tooltip: 'مؤقت الإيقاف',
+            onTap: onOpenSleepTimerSheet,
+          ),
+          SubActionIconItem(
+            icon: Icons.download_for_offline_rounded,
+            tooltip: 'تحميل السور أوفلاين',
+            onTap: onOpenAudioDownloadsSheet,
+          ),
         ],
       ),
       const ExpandableActionGroup(
@@ -855,6 +950,116 @@ class _ReaderBottomControls extends StatelessWidget {
       ),
     ];
 
+    final surahPicker = InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onOpenSurahPicker,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Row(
+          children: [
+            Icon(Icons.menu_book_rounded, color: colorScheme.primary, size: 20),
+            const SizedBox(width: 7),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          surahName,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 17,
+                        color: colorScheme.primary,
+                      ),
+                    ],
+                  ),
+                  Text(
+                    '$pageRangeLabel • ${layout.mushafSpreadMode.labelAr}',
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final sliderRow = Row(
+      children: [
+        IconButton(
+          tooltip: 'الصفحة السابقة (→)',
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          padding: EdgeInsets.zero,
+          onPressed: currentPage > 1 ? onPrevious : null,
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        Expanded(
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 3.5,
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+              overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+            ),
+            child: Slider(
+              value: currentPage.toDouble(),
+              min: 1,
+              max: totalPages.toDouble(),
+              divisions: totalPages - 1,
+              label: 'صفحة ${toArabicDigits(currentPage)}',
+              onChanged: (value) => onJumpToPage(value.round()),
+            ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'الصفحة التالية (←)',
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          padding: EdgeInsets.zero,
+          onPressed: currentPage < totalPages ? onNext : null,
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+      ],
+    );
+
+    final tuneBtn = IconButton(
+      tooltip: 'إعدادات العرض ومحاكي الشاشات',
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      padding: EdgeInsets.zero,
+      onPressed: () => showQuickDisplaySheet(context),
+      icon: const Icon(Icons.tune_rounded, size: 20),
+    );
+
+    final fullscreenBtn = IconButton(
+      tooltip: 'وضع القراءة الغامرة',
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      padding: EdgeInsets.zero,
+      onPressed: onToggleImmersive,
+      icon: const Icon(Icons.fullscreen_rounded, size: 20),
+    );
+
+    final hideBarBtn = IconButton(
+      key: const ValueKey('hide_reader_bar_btn'),
+      tooltip: 'إخفاء شريط الأدوات',
+      constraints: const BoxConstraints.tightFor(width: 30, height: 32),
+      padding: EdgeInsets.zero,
+      onPressed: onHideBar,
+      icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 22),
+    );
+
     return Container(
       margin: EdgeInsets.fromLTRB(
         layout.horizontalPadding * 0.65,
@@ -862,49 +1067,81 @@ class _ReaderBottomControls extends StatelessWidget {
         layout.horizontalPadding * 0.65,
         8,
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: colorScheme.surface.withValues(alpha: 0.92),
+        color: colorScheme.surface.withValues(alpha: 0.94),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colorScheme.outlineVariant),
       ),
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: 'الصفحة السابقة (→)',
-            visualDensity: VisualDensity.compact,
-            onPressed: currentPage > 1 ? onPrevious : null,
-            icon: const Icon(Icons.chevron_left_rounded),
-          ),
-          Expanded(
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3.5,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-              ),
-              child: Slider(
-                value: currentPage.toDouble(),
-                min: 1,
-                max: totalPages.toDouble(),
-                divisions: totalPages - 1,
-                label: 'صفحة ${toArabicDigits(currentPage)}',
-                onChanged: (value) => onJumpToPage(value.round()),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'الصفحة التالية (←)',
-            visualDensity: VisualDensity.compact,
-            onPressed: currentPage < totalPages ? onNext : null,
-            icon: const Icon(Icons.chevron_right_rounded),
-          ),
-          const SizedBox(width: 4),
-          const SizedBox(height: 22, child: VerticalDivider(width: 1)),
-          const SizedBox(width: 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final availableWidth = constraints.maxWidth;
 
-          // الأيقونات التفاعلية التي يظهر فوق أي منها مجموعة أيقونات عند الضغط عليها
-          AnchoredSubIconsBar(groups: actionGroups),
-        ],
+          if (availableWidth >= 700) {
+            return Row(
+              children: [
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: availableWidth >= 900 ? 220 : 155,
+                  ),
+                  child: surahPicker,
+                ),
+                const SizedBox(width: 4),
+                const SizedBox(height: 22, child: VerticalDivider(width: 1)),
+                const SizedBox(width: 4),
+                Expanded(child: sliderRow),
+                const SizedBox(width: 4),
+                const SizedBox(height: 22, child: VerticalDivider(width: 1)),
+                const SizedBox(width: 6),
+                _FontPlusMinusPill(
+                  fontController: fontController,
+                  showPercentage: availableWidth >= 820,
+                  onChanged: onFontChanged,
+                ),
+                const SizedBox(width: 4),
+                AnchoredSubIconsBar(groups: actionGroups),
+                tuneBtn,
+                fullscreenBtn,
+                hideBarBtn,
+              ],
+            );
+          }
+
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: surahPicker),
+                  const SizedBox(width: 4),
+                  _FontPlusMinusPill(
+                    fontController: fontController,
+                    showPercentage: availableWidth >= 460,
+                    onChanged: onFontChanged,
+                  ),
+                  const SizedBox(width: 2),
+                  tuneBtn,
+                  fullscreenBtn,
+                  hideBarBtn,
+                ],
+              ),
+              Divider(
+                height: 6,
+                thickness: 0.7,
+                color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+              ),
+              Row(
+                children: [
+                  Expanded(child: sliderRow),
+                  const SizedBox(width: 4),
+                  const SizedBox(height: 22, child: VerticalDivider(width: 1)),
+                  const SizedBox(width: 4),
+                  AnchoredSubIconsBar(groups: actionGroups),
+                ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }

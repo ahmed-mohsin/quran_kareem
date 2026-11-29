@@ -8,6 +8,8 @@ import 'dart:ui'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_kareem/app/quran_kareem_app.dart';
 import 'package:quran_kareem/core/responsive/responsive_scope.dart';
@@ -23,6 +25,10 @@ import 'package:quran_kareem/core/theme/theme_controller.dart';
 import 'package:quran_kareem/core/widgets/page_flip/mushaf_book_view.dart';
 import 'package:quran_kareem/features/azkar/data/azkar_repository.dart';
 import 'package:quran_kareem/features/hadith/data/hadith_repository.dart';
+import 'package:quran_kareem/features/quran/audio/audio_offline_manager.dart';
+import 'package:quran_kareem/features/quran/audio/audio_offline_store.dart';
+import 'package:quran_kareem/features/quran/audio/quran_audio_controller.dart';
+import 'package:quran_kareem/features/quran/audio/quran_audio_engine.dart';
 import 'package:quran_kareem/features/quran/data/quran_api_service.dart';
 import 'package:quran_kareem/features/quran/data/quran_repository.dart';
 import 'package:quran_kareem/features/quran/data/tafsir_offline_manager.dart';
@@ -34,6 +40,13 @@ void main() {
     await UserSettingsStorage.instance.resetForTesting();
     await TafsirOfflineManager.instance.resetForTesting(
       store: InMemoryTafsirOfflineStore(),
+    );
+    await AudioOfflineManager.instance.resetForTesting(
+      store: InMemoryAudioOfflineStore(),
+      httpClient: MockClient((_) async => http.Response('', 404)),
+    );
+    await QuranAudioController.instance.resetForTesting(
+      engine: FakeQuranAudioEngine(),
     );
   });
 
@@ -305,7 +318,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('إعدادات العرض والتجاوب'), findsOneWidget);
       expect(find.text('المظهر والثيم'), findsOneWidget);
-      expect(find.byKey(const ValueKey('quick_display_wide_layout')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quick_display_wide_layout')),
+        findsOneWidget,
+      );
 
       // التأكد من عدم وجود قسم منفصل للتأثيرات وأن Chromatic موجود ضمن الثيمات الموحدة
       expect(find.textContaining('OnePlus Reading Effect'), findsNothing);
@@ -339,7 +355,10 @@ void main() {
       await tester.tap(find.byIcon(Icons.tune_rounded).first);
       await tester.pumpAndSettle();
       expect(tester.getSize(find.byType(Dialog)).width, greaterThan(700));
-      expect(find.byKey(const ValueKey('quick_display_wide_layout')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quick_display_wide_layout')),
+        findsOneWidget,
+      );
       await tester.tap(find.byIcon(Icons.close_rounded));
       await tester.pumpAndSettle();
 
@@ -429,7 +448,9 @@ void main() {
 
       final ctx = tester.element(find.byType(MushafBookView));
       ThemeScope.of(ctx).setMode(AppThemeMode.midnight);
-      FontScaleScope.of(ctx).setQuranFont(QuranFontFamily.alMushafShamarlyStyle);
+      FontScaleScope.of(
+        ctx,
+      ).setQuranFont(QuranFontFamily.alMushafShamarlyStyle);
       FontScaleScope.of(ctx).increase();
       FontScaleScope.of(ctx).increase();
       final expectedScale = FontScaleScope.of(ctx).scale;
@@ -485,8 +506,12 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      await tester.runAsync(() => AzkarRepository.instance.ensureLoaded(force: true));
-      await tester.runAsync(() => HadithRepository.instance.ensureLoaded(force: true));
+      await tester.runAsync(
+        () => AzkarRepository.instance.ensureLoaded(force: true),
+      );
+      await tester.runAsync(
+        () => HadithRepository.instance.ensureLoaded(force: true),
+      );
 
       expect(AzkarRepository.instance.isLoaded, isTrue);
       expect(AzkarRepository.instance.categories.length, 133);
@@ -538,7 +563,10 @@ void main() {
       expect(find.byType(NavigationBar), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('hadith_item_1')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('hadith_back_to_list_btn')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('hadith_back_to_list_btn')),
+        findsOneWidget,
+      );
       expect(find.text('شرح وفوائد الحديث'), findsOneWidget);
       expect(find.byKey(const ValueKey('compact_hijri_bar')), findsOneWidget);
     },
@@ -573,7 +601,10 @@ void main() {
       await tester.pumpWidget(const QuranKareemApp());
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('main_menu_hijri_card')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('main_menu_hijri_card')),
+        findsOneWidget,
+      );
       expect(find.textContaining('هـ'), findsWidgets);
     },
   );
@@ -652,6 +683,143 @@ void main() {
         TafsirOfflineManager.instance.isDownloaded(TafsirSource.muyassar),
         isFalse,
       );
+    },
+  );
+
+  test(
+    'Silently downloads lightweight tafsirs (<10 MB total) on first launch, respects user deletions, and fast-fails offline',
+    () async {
+      final manager = TafsirOfflineManager.instance;
+
+      // 1. التوقف السريع عند انقطاع الشبكة دون استنزاف الطلبات ودون تعليم الإكمال
+      var offlineRequests = 0;
+      final offlineClient = MockClient((_) async {
+        offlineRequests++;
+        return http.Response('Service Unavailable', 503);
+      });
+
+      await manager.startSilentInitialDownloadIfNeeded(
+        client: offlineClient,
+        initialDelay: Duration.zero,
+        batchYield: Duration.zero,
+        ignorePersistenceCheck: true,
+      );
+
+      expect(offlineRequests, lessThanOrEqualTo(6));
+      expect(manager.isDownloaded(TafsirSource.muyassar), isFalse);
+      expect(UserSettingsStorage.instance.silentInitialTafsirsDone, isFalse);
+
+      // 2. التحميل الصامت الكامل للتفاسير الخفيفة السبعة عند توفر الاتصال
+      var sawVisibleProgress = false;
+      void listener() {
+        for (final source in TafsirOfflineManager.silentInitialSources) {
+          if (manager.isDownloading(source) ||
+              manager.progressFor(source) != null) {
+            sawVisibleProgress = true;
+          }
+        }
+      }
+
+      manager.addListener(listener);
+      addTearDown(() => manager.removeListener(listener));
+
+      final onlineClient = MockClient((_) async {
+        return http.Response(
+          '[{"ayah": 1, "text": "<p>تفسير تجريبي</p>"}]',
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      });
+
+      await manager.startSilentInitialDownloadIfNeeded(
+        client: onlineClient,
+        initialDelay: Duration.zero,
+        batchYield: Duration.zero,
+        ignorePersistenceCheck: true,
+      );
+
+      expect(sawVisibleProgress, isFalse);
+      for (final source in TafsirOfflineManager.silentInitialSources) {
+        expect(manager.isDownloaded(source), isTrue);
+      }
+      expect(manager.isDownloaded(TafsirSource.kids), isTrue);
+      expect(UserSettingsStorage.instance.silentInitialTafsirsDone, isTrue);
+      expect(
+        await manager.getOfflineAyah(TafsirSource.muyassar, 1, 1),
+        'تفسير تجريبي',
+      );
+
+      // 3. احترام حذف المستخدم وعدم إعادة تحميل التفسير المحذوف تلقائياً
+      await manager.deleteDownloadedTafsir(TafsirSource.wasit);
+      expect(manager.isDownloaded(TafsirSource.wasit), isFalse);
+      expect(
+        UserSettingsStorage.instance.userDeletedTafsirs.contains('wasit'),
+        isTrue,
+      );
+
+      await UserSettingsStorage.instance.setSilentInitialTafsirsDone(false);
+      await manager.startSilentInitialDownloadIfNeeded(
+        client: onlineClient,
+        initialDelay: Duration.zero,
+        batchYield: Duration.zero,
+        ignorePersistenceCheck: true,
+      );
+
+      expect(manager.isDownloaded(TafsirSource.wasit), isFalse);
+      expect(UserSettingsStorage.instance.silentInitialTafsirsDone, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Allows hiding and showing the unified reader bottom bar directly and via display settings',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      // 1. الإخفاء المباشر من زر السهم في الشريط السفلي ثم الإظهار من الكبسولة العائمة
+      expect(
+        find.byKey(const ValueKey('reader_bottom_controls')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('show_reader_bar_btn')), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('hide_reader_bar_btn')));
+      await tester.pumpAndSettle();
+
+      expect(UserSettingsStorage.instance.showReaderBottomBar, isFalse);
+      expect(
+        find.byKey(const ValueKey('reader_bottom_controls')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('show_reader_bar_btn')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('show_reader_bar_btn')));
+      await tester.pumpAndSettle();
+
+      expect(UserSettingsStorage.instance.showReaderBottomBar, isTrue);
+      expect(
+        find.byKey(const ValueKey('reader_bottom_controls')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('show_reader_bar_btn')), findsNothing);
+
+      // 2. الإخفاء عبر إعدادات العرض والتجاوب
+      await tester.tap(find.byIcon(Icons.tune_rounded).first);
+      await tester.pumpAndSettle();
+
+      final toggleFinder = find.byKey(
+        const ValueKey('toggle_reader_bottom_bar_switch'),
+      );
+      expect(toggleFinder, findsOneWidget);
+      await tester.ensureVisible(toggleFinder);
+      await tester.tap(toggleFinder);
+      await tester.pumpAndSettle();
+
+      expect(UserSettingsStorage.instance.showReaderBottomBar, isFalse);
     },
   );
 }

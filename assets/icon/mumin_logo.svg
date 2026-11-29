@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="goldMain" x1="18%" y1="10%" x2="82%" y2="90%">
+      <stop offset="0%" stop-color="#F2D782"/>
+      <stop offset="48%" stop-color="#D9B14F"/>
+      <stop offset="100%" stop-color="#B98B2E"/>
+    </linearGradient>
+    <linearGradient id="goldShade" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#9A7120"/>
+      <stop offset="100%" stop-color="#BA8D30"/>
+    </linearGradient>
+    <linearGradient id="ivoryPage" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFDF5"/>
+      <stop offset="100%" stop-color="#F3ECD8"/>
+    </linearGradient>
+    <mask id="crescentMask">
+      <rect width="1024" height="1024" fill="black"/>
+      <circle cx="512.00" cy="358.32" r="86.56" fill="white"/>
+      <circle cx="536.31" cy="341.86" r="68.21" fill="black"/>
+    </mask>
+  </defs>
+
+  <!-- 8-pointed Rub el Hizb hollow geometric frame -->
+  <path d="M 512.00,87.31 L 636.39,211.70 L 812.30,211.70 L 812.30,387.61 L 936.69,512.00 L 812.30,636.39 L 812.30,812.30 L 636.39,812.30 L 512.00,936.69 L 387.61,812.30 L 211.70,812.30 L 211.70,636.39 L 87.31,512.00 L 211.70,387.61 L 211.70,211.70 L 387.61,211.70 Z" fill="none" stroke="url(#goldMain)" stroke-width="34.50" stroke-linejoin="miter"/>
+
+  <!-- Crescent moon -->
+  <circle cx="512.00" cy="358.32" r="86.56" fill="url(#goldMain)" mask="url(#crescentMask)"/>
+
+  <!-- Rehal cradle and crossed stand -->
+  <path d="M 324.61,487.69 L 258.74,649.21 L 478.28,733.89 L 610.01,812.30 L 653.92,812.30 L 536.31,729.19 L 288.54,635.10 L 344.99,492.40 Z" fill="url(#goldMain)"/>
+  <path d="M 699.39,487.69 L 765.26,649.21 L 545.72,733.89 L 413.99,812.30 L 370.08,812.30 L 487.69,729.19 L 735.46,635.10 L 679.01,492.40 Z" fill="url(#goldMain)"/>
+  <path d="M 512.00,722.92 L 550.42,738.60 L 512.00,755.85 L 473.58,738.60 Z" fill="url(#goldShade)" opacity="0.55"/>
+
+  <!-- Open Mushaf ivory pages -->
+  <g fill="url(#ivoryPage)" stroke="#C8A552" stroke-width="1.5" stroke-opacity="0.38">
+    <path d="M 501.81,537.87 Q 439.08,481.42 359.11,467.31 L 316.77,597.46 Q 407.72,619.42 501.81,675.87 Z"/>
+    <path d="M 522.19,537.87 Q 584.92,481.42 664.89,467.31 L 707.23,597.46 Q 616.28,619.42 522.19,675.87 Z"/>
+    <path d="M 310.49,616.28 Q 404.58,638.24 501.81,694.69 L 501.81,711.94 Q 399.88,658.62 304.22,633.53 Z"/>
+    <path d="M 713.51,616.28 Q 619.42,638.24 522.19,694.69 L 522.19,711.94 Q 624.12,658.62 719.78,633.53 Z"/>
+  </g>
+</svg>
