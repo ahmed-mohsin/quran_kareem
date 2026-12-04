@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'quran_search_engine.dart';
 import 'sample_mushaf_pages.dart';
 import 'surah_index_data.dart';
 
@@ -34,12 +35,15 @@ class QuranRepository extends ChangeNotifier {
   final Map<int, MushafPageData> _pagesByNumber = <int, MushafPageData>{};
   final List<AyahSearchResult> _flatAyahs = <AyahSearchResult>[];
   final Map<String, int> _flatIndexByKey = <String, int>{};
+  final QuranSearchEngine _searchEngine = QuranSearchEngine();
   Future<void>? _loadFuture;
   bool _isLoaded = false;
 
   bool get isLoaded => _isLoaded;
 
   int get loadedPagesCount => _pagesByNumber.length;
+
+  int get indexedAyahsCount => _searchEngine.indexedCount;
 
   /// تحميل جميع صفحات المصحف (٦٠٤ صفحة) مرة واحدة عند بدء التشغيل
   Future<void> ensureLoaded() {
@@ -130,6 +134,7 @@ class QuranRepository extends ChangeNotifier {
       }
     }
 
+    _searchEngine.buildIndex(_flatAyahs);
     _isLoaded =
         _pagesByNumber.length == SampleMushafRepository.totalMushafPages;
     notifyListeners();
@@ -215,23 +220,22 @@ class QuranRepository extends ChangeNotifier {
     return fallbackAyahs[targetIdx];
   }
 
-  /// البحث النصي المرن في جميع آيات القرآن الكريم (٦٢٣٦ آية)
-  List<AyahSearchResult> searchAyahs(String query, {int limit = 40}) {
-    final normalizedQuery = normalizeArabicForSearch(query);
-    if (normalizedQuery.isEmpty) return const <AyahSearchResult>[];
-
-    final results = <AyahSearchResult>[];
-    for (
-      int page = 1;
-      page <= SampleMushafRepository.totalMushafPages;
-      page++
-    ) {
-      final pageData = _pagesByNumber[page];
-      if (pageData == null) continue;
-      for (final section in pageData.sections) {
-        for (final ayah in section.verses) {
-          if (normalizeArabicForSearch(ayah.text).contains(normalizedQuery)) {
-            results.add(
+  /// البحث الشامل بالكلمة أو العبارة في جميع آيات المصحف الشريف (٦٢٣٦ آية) مع إحصائيات السور والتصفية
+  QuranSearchResponse searchQuran(
+    String query, {
+    int? surahNumber,
+    bool exactWordOnly = false,
+    int? limit,
+  }) {
+    if (!_searchEngine.isReady && _flatAyahs.isEmpty) {
+      // في حال البحث اللحظي قبل اكتمال تحميل JSON نبحث في صفحات البذور المبدئية
+      final fallbackEngine = QuranSearchEngine();
+      final fallbackAyahs = <AyahSearchResult>[];
+      for (final page in const [1, 2]) {
+        final pageData = SampleMushafRepository.fallbackPage(page);
+        for (final section in pageData.sections) {
+          for (final ayah in section.verses) {
+            fallbackAyahs.add(
               AyahSearchResult(
                 pageNumber: page,
                 surahNumber: section.surahNumber,
@@ -239,11 +243,31 @@ class QuranRepository extends ChangeNotifier {
                 ayah: ayah,
               ),
             );
-            if (results.length >= limit) return results;
           }
         }
       }
+      fallbackEngine.buildIndex(fallbackAyahs);
+      return fallbackEngine.search(
+        query,
+        surahNumber: surahNumber,
+        exactWordOnly: exactWordOnly,
+        limit: limit,
+      );
     }
-    return results;
+
+    return _searchEngine.search(
+      query,
+      surahNumber: surahNumber,
+      exactWordOnly: exactWordOnly,
+      limit: limit,
+    );
+  }
+
+  /// البحث النصي المرن في جميع آيات القرآن الكريم (٦٢٣٦ آية)
+  List<AyahSearchResult> searchAyahs(String query, {int limit = 40}) {
+    return searchQuran(
+      query,
+      limit: limit,
+    ).hits.map((hit) => hit.entry).toList(growable: false);
   }
 }

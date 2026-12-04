@@ -10,6 +10,7 @@ import '../../../../core/theme/app_theme_mode.dart';
 import '../../../../core/theme/font_scale_controller.dart';
 import '../../../../core/theme/mushaf_theme_colors.dart';
 import '../../../../core/theme/theme_controller.dart';
+import '../../../../core/utils/share_service.dart';
 import '../../../../core/widgets/anchored_sub_icons_button.dart';
 import '../../../../core/widgets/page_flip/mushaf_book_view.dart';
 import '../../../settings/presentation/widgets/quick_display_sheet.dart';
@@ -17,11 +18,14 @@ import '../../audio/audio_offline_manager.dart';
 import '../../audio/quran_audio_controller.dart';
 import '../../data/quran_repository.dart';
 import '../../data/sample_mushaf_pages.dart';
+import '../../data/surah_index_data.dart';
 import '../controllers/quran_reader_controller.dart';
 import '../widgets/ayah_action_popover.dart';
+import '../widgets/ayah_share_image_sheet.dart';
 import '../widgets/mushaf_page_card.dart';
 import '../widgets/quran_audio_mini_player.dart';
 import '../widgets/quran_audio_sheets.dart';
+import '../widgets/quran_search_view.dart';
 import '../widgets/surah_index_view.dart';
 
 /// شاشة قراءة القرآن الكريم الرئيسية:
@@ -45,6 +49,8 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
   String? _statusHudText;
   IconData _statusHudIcon = Icons.text_fields_rounded;
   AyahTapSelection? _selectedAyah;
+  String? _lastSyncedAudioAyahKey;
+  int? _lastSyncedAudioPage;
 
   @override
   void initState() {
@@ -60,6 +66,22 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
     super.dispose();
   }
 
+  bool _isPageVisibleInCurrentView(
+    int targetPage,
+    int currentPage, {
+    required bool isDualPage,
+  }) {
+    if (isDualPage) {
+      final spreadStart = (currentPage - 1) ~/ 2 * 2 + 1;
+      final spreadEnd = (spreadStart + 1).clamp(
+        1,
+        SampleMushafRepository.totalMushafPages,
+      );
+      return targetPage >= spreadStart && targetPage <= spreadEnd;
+    }
+    return targetPage == currentPage;
+  }
+
   void _onAudioControllerChanged() {
     if (!mounted) return;
     final audio = QuranAudioController.instance;
@@ -71,20 +93,42 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
     }
 
     final currentAyah = audio.currentAyah;
-    if (audio.autoFlipPage && audio.isPlaying && currentAyah != null) {
+    if (currentAyah == null) {
+      _lastSyncedAudioAyahKey = null;
+      _lastSyncedAudioPage = null;
+      return;
+    }
+
+    final ayahKey = audio.activeAyahKey;
+    if (ayahKey == _lastSyncedAudioAyahKey) {
+      // تحديثات التقدم الزمني لنفس الآية لا تسحب المستخدم عن السورة التي يتصفحها حالياً
+      return;
+    }
+
+    final prevAudioPage = _lastSyncedAudioPage;
+    _lastSyncedAudioAyahKey = ayahKey;
+    _lastSyncedAudioPage = currentAyah.pageNumber;
+
+    if (audio.autoFlipPage && audio.isPlaying) {
       final layout = ResponsiveScope.of(context);
       final currentPage = widget.readerController.currentPage;
       final targetPage = currentAyah.pageNumber;
-      if (layout.isDualPage) {
-        final spreadStart = (currentPage - 1) ~/ 2 * 2 + 1;
-        final spreadEnd = (spreadStart + 1).clamp(
-          1,
-          SampleMushafRepository.totalMushafPages,
-        );
-        if (targetPage < spreadStart || targetPage > spreadEnd) {
-          widget.readerController.goToPage(targetPage);
-        }
-      } else if (targetPage != currentPage) {
+
+      // نقلب الصفحة تلقائياً عند بدء التلاوة أو إذا كان المستخدم يتابع صفحة التلاوة السابقة،
+      // أما إن تصفح سورة أخرى أثناء استمرار الصوت فنبقيه في صفحته دون إرجاعه قسراً.
+      final wasFollowingPreviousPage =
+          prevAudioPage == null ||
+          _isPageVisibleInCurrentView(
+            prevAudioPage,
+            currentPage,
+            isDualPage: layout.isDualPage,
+          );
+      if (wasFollowingPreviousPage &&
+          !_isPageVisibleInCurrentView(
+            targetPage,
+            currentPage,
+            isDualPage: layout.isDualPage,
+          )) {
         widget.readerController.goToPage(targetPage);
       }
     }
@@ -119,7 +163,154 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
     setState(() => _selectedAyah = null);
   }
 
+  void _openTafsirForCurrentContext(BuildContext context, int currentPage) {
+    _clearSelectedAyah();
+    final playing = QuranAudioController.instance.currentAyah;
+    if (playing != null) {
+      showAyahTafsirSheet(
+        context,
+        AyahTapSelection(
+          pageNumber: playing.pageNumber,
+          surahNumber: playing.surahNumber,
+          surahName: playing.surahName,
+          ayah: playing.ayah,
+          globalTapPosition: Offset.zero,
+        ),
+        initialFollowPlayingAyah: true,
+      );
+      return;
+    }
+
+    final pageData = SampleMushafRepository.getPage(currentPage);
+    if (pageData.sections.isEmpty || pageData.sections.first.verses.isEmpty) {
+      return;
+    }
+    final sec = pageData.sections.first;
+    showAyahTafsirSheet(
+      context,
+      AyahTapSelection(
+        pageNumber: currentPage,
+        surahNumber: sec.surahNumber,
+        surahName: sec.surahName,
+        ayah: sec.verses.first,
+        globalTapPosition: Offset.zero,
+      ),
+    );
+  }
+
+  void _handleSelectSearchAyah(AyahSearchResult result) {
+    _clearSelectedAyah();
+    widget.readerController.goToAyah(
+      pageNumber: result.pageNumber,
+      surahNumber: result.surahNumber,
+      ayahNumber: result.ayah.number,
+    );
+    _showStatusHud(
+      '${result.surahName} • آية ${toArabicDigits(result.ayah.number)}',
+      icon: Icons.search_rounded,
+    );
+  }
+
+  void _handleSelectSurahFromModal(SurahMetadata surah) {
+    _clearSelectedAyah();
+    widget.readerController.goToSurah(surah);
+  }
+
+  void _handleSelectJuzFromModal(JuzMetadata juz) {
+    _clearSelectedAyah();
+    widget.readerController.goToJuz(juz);
+  }
+
+  Future<void> _playCurrentView(int currentPage) async {
+    final prefSurah = widget.readerController.preferredPlaySurahNumber;
+    final prefAyah = widget.readerController.preferredPlayAyahNumber;
+    if (prefSurah != null) {
+      await QuranAudioController.instance.playAyah(
+        surahNumber: prefSurah,
+        ayahNumber: prefAyah ?? 1,
+      );
+      return;
+    }
+    await QuranAudioController.instance.playPage(currentPage);
+  }
+
+  String _currentViewPlayLabel(int currentPage, MushafPageData pageData) {
+    final prefSurah = widget.readerController.preferredPlaySurahNumber;
+    if (prefSurah != null) {
+      final surah = SurahIndexData.allSurahs[(prefSurah - 1).clamp(0, 113)];
+      return 'تشغيل ${surah.fullNameAr}';
+    }
+    return 'تشغيل ${pageData.surahName} (ص ${toArabicDigits(currentPage)})';
+  }
+
+  void _openShareAyahSheet({
+    required int surahNumber,
+    required String surahName,
+    required int ayahNumber,
+    required String ayahText,
+    required int pageNumber,
+    Offset? anchorPosition,
+  }) {
+    unawaited(
+      showAyahShareSheet(
+        context: context,
+        surahNumber: surahNumber,
+        surahName: surahName,
+        ayahNumber: ayahNumber,
+        ayahText: ayahText,
+        pageNumber: pageNumber,
+        anchorPosition: anchorPosition,
+        onShareCompleted: (outcome) {
+          if (!mounted) return;
+          _showStatusHud(
+            outcome == ShareOutcome.shared
+                ? 'جاري مشاركة الآية ${toArabicDigits(ayahNumber)}'
+                : 'تم نسخ الآية ${toArabicDigits(ayahNumber)} للمشاركة',
+            icon: Icons.share_rounded,
+          );
+        },
+      ),
+    );
+  }
+
+  void _shareCurrentContext(int currentPage) {
+    final playing = QuranAudioController.instance.currentAyah;
+    if (playing != null) {
+      _openShareAyahSheet(
+        surahNumber: playing.surahNumber,
+        surahName: playing.surahName,
+        ayahNumber: playing.ayah.number,
+        ayahText: playing.ayah.text,
+        pageNumber: playing.pageNumber,
+      );
+      return;
+    }
+    final pageData = SampleMushafRepository.getPage(currentPage);
+    if (pageData.sections.isEmpty || pageData.sections.first.verses.isEmpty) {
+      return;
+    }
+    final sec = pageData.sections.first;
+    final firstAyah = sec.verses.first;
+    _openShareAyahSheet(
+      surahNumber: sec.surahNumber,
+      surahName: sec.surahName,
+      ayahNumber: firstAyah.number,
+      ayahText: firstAyah.text,
+      pageNumber: currentPage,
+    );
+  }
+
+  void _openQuranSearch(BuildContext context, int currentSurahNumber) {
+    _clearSelectedAyah();
+    showQuranSearchModal(
+      context: context,
+      currentSurahNumber: currentSurahNumber,
+      onSelectAyah: _handleSelectSearchAyah,
+    );
+  }
+
   void _handleAyahTap(AyahTapSelection selection) {
+    widget.readerController.clearHighlightedAyah();
     setState(() {
       if (_selectedAyah?.key == selection.key) {
         _selectedAyah = null;
@@ -141,7 +332,22 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
 
     final fontController = FontScaleScope.of(context);
     final responsiveController = ResponsiveScope.controllerOf(context);
+    final isPrimaryModifierPressed =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    if (isPrimaryModifierPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyF) {
+      final currentPageData = SampleMushafRepository.getPage(
+        widget.readerController.currentPage,
+      );
+      _openQuranSearch(context, currentPageData.primarySurahNumber);
+      return KeyEventResult.handled;
+    }
     if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (widget.readerController.highlightedAyahKey != null) {
+        widget.readerController.clearHighlightedAyah();
+        return KeyEventResult.handled;
+      }
       if (_selectedAyah != null) {
         _clearSelectedAyah();
         return KeyEventResult.handled;
@@ -214,6 +420,21 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
             ? 'صفحة ${toArabicDigits(spreadStart)} - ${toArabicDigits(spreadEnd)}'
             : 'صفحة ${toArabicDigits(currentPage)}';
 
+        final playingAyah = audioController.currentAyah;
+        final isAudioOnCurrentView =
+            playingAyah != null &&
+            _isPageVisibleInCurrentView(
+              playingAyah.pageNumber,
+              currentPage,
+              isDualPage: layout.isDualPage,
+            );
+        final isPlayingOnOtherPage =
+            playingAyah != null && !isAudioOnCurrentView;
+        final currentViewPlayLabel = _currentViewPlayLabel(
+          currentPage,
+          currentPageData,
+        );
+
         return Focus(
           focusNode: _keyboardFocusNode,
           autofocus: true,
@@ -264,6 +485,12 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 onCenterTap: () {
                                   if (_selectedAyah != null) {
                                     _clearSelectedAyah();
+                                  } else if (widget
+                                          .readerController
+                                          .highlightedAyahKey !=
+                                      null) {
+                                    widget.readerController
+                                        .clearHighlightedAyah();
                                   } else {
                                     responsiveController
                                         .toggleImmersiveReading();
@@ -287,6 +514,9 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                         pageData: data,
                                         isRightPage: isRightPage,
                                         selectedAyahKey: selectedAyah?.key,
+                                        highlightedAyahKey: widget
+                                            .readerController
+                                            .highlightedAyahKey,
                                         playingAyahKey:
                                             audioController.activeAyahKey,
                                         bookmarkedAyahKeys: widget
@@ -384,6 +614,18 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                       icon: Icons.copy_rounded,
                                     );
                                   }
+                                },
+                                onShareAyah: () {
+                                  final target = selectedAyah;
+                                  _clearSelectedAyah();
+                                  _openShareAyahSheet(
+                                    surahNumber: target.surahNumber,
+                                    surahName: target.surahName,
+                                    ayahNumber: target.ayah.number,
+                                    ayahText: target.ayah.text,
+                                    pageNumber: target.pageNumber,
+                                    anchorPosition: target.globalTapPosition,
+                                  );
                                 },
                               ),
 
@@ -527,6 +769,20 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                     child: !immersive && audioController.hasActiveSession
                         ? QuranAudioMiniPlayer(
                             audioController: audioController,
+                            isPlayingOnOtherPage: isPlayingOnOtherPage,
+                            currentViewPlayLabel: currentViewPlayLabel,
+                            onPlayCurrentView: () {
+                              _clearSelectedAyah();
+                              unawaited(_playCurrentView(currentPage));
+                            },
+                            onJumpToPlayingPage: playingAyah != null
+                                ? () {
+                                    _clearSelectedAyah();
+                                    widget.readerController.goToPage(
+                                      playingAyah.pageNumber,
+                                    );
+                                  }
+                                : null,
                             onOpenReciterPicker: () => showReciterPickerSheet(
                               context,
                               currentPage: currentPage,
@@ -544,6 +800,10 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                               currentSurahNumber:
                                   currentPageData.primarySurahNumber,
                               currentPage: currentPage,
+                            ),
+                            onOpenTafsir: () => _openTafsirForCurrentContext(
+                              context,
+                              currentPage,
                             ),
                           )
                         : const SizedBox.shrink(
@@ -577,19 +837,37 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 context: context,
                                 currentPage: currentPage,
                                 onSelectPage: widget.readerController.goToPage,
+                                onSelectSurah: _handleSelectSurahFromModal,
+                                onSelectJuz: _handleSelectJuzFromModal,
+                                onSelectAyah: _handleSelectSearchAyah,
                               );
                             },
+                            onOpenSearch: () => _openQuranSearch(
+                              context,
+                              currentPageData.primarySurahNumber,
+                            ),
+                            onOpenTafsir: () => _openTafsirForCurrentContext(
+                              context,
+                              currentPage,
+                            ),
                             onToggleImmersive: () {
                               _clearSelectedAyah();
                               responsiveController.toggleImmersiveReading();
                             },
                             onTogglePlayAudio: () {
                               _clearSelectedAyah();
-                              unawaited(
-                                audioController.togglePlayPause(
-                                  fallbackPageNumber: currentPage,
-                                ),
-                              );
+                              if (!audioController.hasActiveSession ||
+                                  isPlayingOnOtherPage) {
+                                // إن كان المستخدم في سورة أو صفحة أخرى غير التلاوة الجارية:
+                                // الضغط على تشغيل يشغل السورة/الصفحة الحالية مباشرة مكان التلاوة السابقة
+                                unawaited(_playCurrentView(currentPage));
+                              } else {
+                                unawaited(
+                                  audioController.togglePlayPause(
+                                    fallbackPageNumber: currentPage,
+                                  ),
+                                );
+                              }
                             },
                             onOpenReciterPicker: () {
                               _clearSelectedAyah();
@@ -620,7 +898,13 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 currentPage: currentPage,
                               );
                             },
+                            onShareCurrent: () {
+                              _clearSelectedAyah();
+                              _shareCurrentContext(currentPage);
+                            },
                             isAudioPlaying: audioController.isPlaying,
+                            isPlayingOnOtherPage: isPlayingOnOtherPage,
+                            currentViewPlayLabel: currentViewPlayLabel,
                             onHideBar: () {
                               _clearSelectedAyah();
                               responsiveController.setShowReaderBottomBar(
@@ -832,13 +1116,18 @@ class _ReaderBottomControls extends StatelessWidget {
     required this.themeController,
     required this.onFontChanged,
     required this.onOpenSurahPicker,
+    required this.onOpenSearch,
+    required this.onOpenTafsir,
     required this.onToggleImmersive,
     required this.onTogglePlayAudio,
     required this.onOpenReciterPicker,
     required this.onOpenRepeatSheet,
     required this.onOpenSleepTimerSheet,
     required this.onOpenAudioDownloadsSheet,
+    required this.onShareCurrent,
     required this.isAudioPlaying,
+    required this.isPlayingOnOtherPage,
+    required this.currentViewPlayLabel,
     required this.onHideBar,
     required this.onPrevious,
     required this.onNext,
@@ -853,13 +1142,18 @@ class _ReaderBottomControls extends StatelessWidget {
   final ThemeController themeController;
   final VoidCallback onFontChanged;
   final VoidCallback onOpenSurahPicker;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenTafsir;
   final VoidCallback onToggleImmersive;
   final VoidCallback onTogglePlayAudio;
   final VoidCallback onOpenReciterPicker;
   final VoidCallback onOpenRepeatSheet;
   final VoidCallback onOpenSleepTimerSheet;
   final VoidCallback onOpenAudioDownloadsSheet;
+  final VoidCallback onShareCurrent;
   final bool isAudioPlaying;
+  final bool isPlayingOnOtherPage;
+  final String currentViewPlayLabel;
   final VoidCallback onHideBar;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
@@ -873,14 +1167,25 @@ class _ReaderBottomControls extends StatelessWidget {
 
     // مجموعات الأيقونات القابلة للتوسع لأعلى (بما فيها الثيمات الستة الموحدة دون تكرار)
     final actionGroups = <ExpandableActionGroup>[
-      const ExpandableActionGroup(
+      ExpandableActionGroup(
         id: 'study',
-        icon: Icons.auto_fix_high_rounded,
+        icon: Icons.auto_stories_rounded,
         tooltip: 'أدوات التدبر والتفسير',
         subIcons: [
-          SubActionIconItem(icon: Icons.menu_book_rounded, tooltip: 'التفسير'),
-          SubActionIconItem(icon: Icons.translate_rounded, tooltip: 'الترجمة'),
-          SubActionIconItem(icon: Icons.search_rounded, tooltip: 'بحث الآيات'),
+          SubActionIconItem(
+            icon: Icons.menu_book_rounded,
+            tooltip: 'التفسير',
+            onTap: onOpenTafsir,
+          ),
+          const SubActionIconItem(
+            icon: Icons.translate_rounded,
+            tooltip: 'الترجمة',
+          ),
+          SubActionIconItem(
+            icon: Icons.search_rounded,
+            tooltip: 'بحث الآيات',
+            onTap: onOpenSearch,
+          ),
         ],
       ),
       ExpandableActionGroup(
@@ -891,10 +1196,12 @@ class _ReaderBottomControls extends StatelessWidget {
         tooltip: 'التلاوة الصوتية',
         subIcons: [
           SubActionIconItem(
-            icon: isAudioPlaying
+            icon: (isAudioPlaying && !isPlayingOnOtherPage)
                 ? Icons.pause_rounded
                 : Icons.play_arrow_rounded,
-            tooltip: isAudioPlaying ? 'إيقاف مؤقت' : 'تشغيل التلاوة',
+            tooltip: isPlayingOnOtherPage
+                ? currentViewPlayLabel
+                : (isAudioPlaying ? 'إيقاف مؤقت' : 'تشغيل التلاوة'),
             onTap: onTogglePlayAudio,
           ),
           SubActionIconItem(
@@ -919,20 +1226,24 @@ class _ReaderBottomControls extends StatelessWidget {
           ),
         ],
       ),
-      const ExpandableActionGroup(
+      ExpandableActionGroup(
         id: 'bookmarks',
         icon: Icons.bookmark_border_rounded,
         tooltip: 'العلامات والمشاركة',
         subIcons: [
-          SubActionIconItem(
+          const SubActionIconItem(
             icon: Icons.bookmark_add_rounded,
             tooltip: 'حفظ علامة',
           ),
-          SubActionIconItem(
+          const SubActionIconItem(
             icon: Icons.collections_bookmark_rounded,
             tooltip: 'الختمة',
           ),
-          SubActionIconItem(icon: Icons.share_rounded, tooltip: 'مشاركة'),
+          SubActionIconItem(
+            icon: Icons.share_rounded,
+            tooltip: 'مشاركة',
+            onTap: onShareCurrent,
+          ),
         ],
       ),
       ExpandableActionGroup(
@@ -1035,6 +1346,15 @@ class _ReaderBottomControls extends StatelessWidget {
       ],
     );
 
+    final searchBtn = IconButton(
+      key: const ValueKey('reader_search_btn'),
+      tooltip: 'البحث في المصحف بالكلمة (Ctrl+F)',
+      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+      padding: EdgeInsets.zero,
+      onPressed: onOpenSearch,
+      icon: const Icon(Icons.search_rounded, size: 20),
+    );
+
     final tuneBtn = IconButton(
       tooltip: 'إعدادات العرض ومحاكي الشاشات',
       constraints: const BoxConstraints.tightFor(width: 34, height: 34),
@@ -1100,6 +1420,7 @@ class _ReaderBottomControls extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
                 AnchoredSubIconsBar(groups: actionGroups),
+                searchBtn,
                 tuneBtn,
                 fullscreenBtn,
                 hideBarBtn,
@@ -1120,6 +1441,7 @@ class _ReaderBottomControls extends StatelessWidget {
                     onChanged: onFontChanged,
                   ),
                   const SizedBox(width: 2),
+                  searchBtn,
                   tuneBtn,
                   fullscreenBtn,
                   hideBarBtn,

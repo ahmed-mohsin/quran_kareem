@@ -7,6 +7,7 @@ import 'dart:ui'
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,6 +17,7 @@ import 'package:quran_kareem/core/responsive/responsive_scope.dart';
 import 'package:quran_kareem/core/responsive/screen_type.dart';
 import 'package:quran_kareem/core/storage/user_settings_storage.dart';
 import 'package:quran_kareem/core/utils/hijri_date.dart';
+import 'package:quran_kareem/core/utils/share_service.dart';
 import 'package:quran_kareem/core/theme/app_colors_extension.dart';
 import 'package:quran_kareem/core/theme/app_theme_mode.dart';
 import 'package:quran_kareem/core/theme/font_scale_controller.dart';
@@ -86,6 +88,7 @@ void main() {
       expect(find.byKey(const ValueKey('ayah_action_play')), findsOneWidget);
       expect(find.byKey(const ValueKey('ayah_action_tafsir')), findsOneWidget);
       expect(find.byKey(const ValueKey('ayah_action_copy')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ayah_action_share')), findsOneWidget);
 
       // تجربة زر "علامة" ثم "تفسير"
       await tester.tap(find.byKey(const ValueKey('ayah_action_bookmark')));
@@ -820,6 +823,93 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(UserSettingsStorage.instance.showReaderBottomBar, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Ayah action popover opens Islamic card share sheet and supports both Share as Image (PNG) and Share as Text without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final shareCalls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ShareService.channel, (call) async {
+            shareCalls.add(call);
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(ShareService.channel, null),
+      );
+
+      await tester.runAsync(() => QuranRepository.instance.ensureLoaded());
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      final fatihaFinder = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.textSpan != null &&
+            w.textSpan!.toPlainText().contains('ٱلۡحَمۡدُ'),
+      );
+      final fatihaRect = tester.getRect(fatihaFinder);
+      await tester.tapAt(Offset(fatihaRect.center.dx, fatihaRect.top + 18));
+      await tester.pumpAndSettle();
+
+      // 1. فتح نافذة معاينة بطاقة الآية ثم "مشاركة كصورة" والتحقق من توليد ملف PNG فعلي
+      expect(find.byKey(const ValueKey('ayah_action_share')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ayah_action_share')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('ayah_share_sheet')), findsOneWidget);
+      final cardFinder = find.byKey(const ValueKey('ayah_share_card_preview'));
+      expect(cardFinder, findsOneWidget);
+      expect(
+        find.descendant(of: cardFinder, matching: find.textContaining('الجزء')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: cardFinder, matching: find.textContaining('ص ')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('share_as_image_btn')), findsOneWidget);
+      expect(find.byKey(const ValueKey('share_as_text_btn')), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('share_as_image_btn')));
+      for (int i = 0; i < 40 && shareCalls.isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(shareCalls.length, 1);
+      expect(shareCalls.first.method, 'shareImage');
+      final imgArgs = shareCalls.first.arguments as Map<dynamic, dynamic>;
+      final bytes = imgArgs['bytes'] as Uint8List;
+      // التحقق من توقيع ملف PNG الصحيح (0x89 0x50 0x4E 0x47)
+      expect(bytes.length, greaterThan(500));
+      expect(bytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+      expect(imgArgs['fileName'], endsWith('.png'));
+      expect(find.byKey(const ValueKey('ayah_share_sheet')), findsNothing);
+
+      // 2. إعادة فتح نافذة المشاركة وتجربة "مشاركة نص"
+      await tester.tapAt(Offset(fatihaRect.center.dx, fatihaRect.top + 18));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ayah_action_share')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('share_as_text_btn')));
+      await tester.pump(const Duration(milliseconds: 1200));
+
+      expect(shareCalls.length, 2);
+      expect(shareCalls.last.method, 'shareText');
+      final textArgs = shareCalls.last.arguments as Map<dynamic, dynamic>;
+      expect(textArgs['text'], contains('سورة الفاتحة'));
+      expect(textArgs['text'], contains('﴿'));
     },
   );
 }

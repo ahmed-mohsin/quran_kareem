@@ -51,17 +51,21 @@ class JuzMetadata {
   final String startSurahName;
 }
 
-/// تطبيع النص العربي للبحث المرن (تجاهل التشكيل والهمزات والتاء المربوطة)
+/// تطبيع النص العربي للبحث المرن (تجاهل التشكيل وعلامات المصحف العثماني والهمزات والتاء المربوطة)
 String normalizeArabicForSearch(String input) {
   return input
       .trim()
       .toLowerCase()
-      .replaceAll(RegExp(r'[\u064B-\u065F\u0670\u0640]'), '')
+      .replaceAll('\u06E7', 'ي')
+      .replaceAll('\u06E8', 'ن')
+      .replaceAll(RegExp(r'[\u0610-\u061A\u064B-\u065F\u0670\u0640\u06D6-\u06ED]'), '')
       .replaceAll(RegExp(r'[أإآٱ]'), 'ا')
       .replaceAll('ة', 'ه')
       .replaceAll('ى', 'ي')
       .replaceAll('ؤ', 'و')
-      .replaceAll('ئ', 'ي');
+      .replaceAll('ئ', 'ي')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
 }
 
 /// الفهرس الكامل لسور القرآن الكريم (١١٤ سورة) والأجزاء الثلاثين

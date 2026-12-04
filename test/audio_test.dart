@@ -7,6 +7,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:quran_kareem/app/quran_kareem_app.dart';
 import 'package:quran_kareem/core/storage/user_settings_storage.dart';
+import 'package:quran_kareem/core/theme/font_scale_controller.dart';
+import 'package:quran_kareem/core/widgets/page_flip/mushaf_book_view.dart';
+import 'package:quran_kareem/features/quran/presentation/widgets/mushaf_page_card.dart';
 import 'package:quran_kareem/features/quran/audio/audio_offline_manager.dart';
 import 'package:quran_kareem/features/quran/audio/audio_offline_store.dart';
 import 'package:quran_kareem/features/quran/audio/quran_audio_controller.dart';
@@ -45,7 +48,7 @@ void main() {
 
     expect(
       QuranReciters.defaultReciter.ayahUrl(2, 255),
-      'https://everyayah.com/data/Husary_128kbps/002255.mp3',
+      'https://everyayah.com/data/Minshawy_Mujawwad_192kbps/002255.mp3',
     );
     expect(QuranReciters.byId('nonexistent'), QuranReciters.defaultReciter);
   });
@@ -218,7 +221,7 @@ void main() {
     await QuranAudioController.instance.playAyah(surahNumber: 1, ayahNumber: 3);
     expect(
       fakeEngine.loadedLocalPaths.last,
-      'memory://husary_murattal/001/003.mp3',
+      'memory://minshawi_mujawwad/001/003.mp3',
     );
 
     await offline.deleteSurah(reciter.id, 1);
@@ -341,6 +344,207 @@ void main() {
       );
       await tester.tap(find.byIcon(Icons.close_rounded).last);
       await tester.pumpAndSettle();
+
+      await QuranAudioController.instance.stop();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Tafsir sheet supports Follow Playing Ayah toggle and live syncs as recitation advances',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      // تشغيل الآية ٣ من سورة الفاتحة في الخلفية
+      await tester.runAsync(
+        () => QuranAudioController.instance.playAyah(
+          surahNumber: 1,
+          ayahNumber: 3,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // فتح التفسير على الآية ١ من سورة الفاتحة (عبر النقر على الآية)
+      final fatihaFinder = find.byWidgetPredicate(
+        (w) =>
+            w is Text &&
+            w.textSpan != null &&
+            w.textSpan!.toPlainText().contains('ٱلۡحَمۡدُ'),
+      );
+      final fatihaRect = tester.getRect(fatihaFinder);
+      await tester.tapAt(Offset(fatihaRect.center.dx, fatihaRect.top + 18));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ayah_action_tafsir')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('التفسير • سورة الفاتحة (١)'), findsOneWidget);
+
+      // تفعيل خيار "متابعة التلاوة" -> ينتقل التفسير فوراً للآية ٣ الجارية
+      await tester.tap(find.byKey(const ValueKey('tafsir_follow_audio_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('التفسير • سورة الفاتحة (٣)'), findsOneWidget);
+
+      // عند انتهاء الآية ٣ وانتقال الصوت للآية ٤ يتحدث التفسير تلقائياً للآية ٤
+      await tester.runAsync(() async {
+        fakeEngine.simulateCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('التفسير • سورة الفاتحة (٤)'), findsOneWidget);
+
+      // التنقل اليدوي للآية السابقة يوقف المتابعة التلقائية ولا يجبر القارئ على الرجوع
+      await tester.tap(find.byKey(const ValueKey('tafsir_prev_ayah_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('التفسير • سورة الفاتحة (٣)'), findsOneWidget);
+
+      // إعادة تفعيل متابعة التلاوة تعيد المزامنة مع الآية ٤ الجارية
+      await tester.tap(find.byKey(const ValueKey('tafsir_follow_audio_btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('التفسير • سورة الفاتحة (٤)'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      await QuranAudioController.instance.stop();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Auto-scrolls down zoomed Mushaf page with playing ayah and resets scroll to top (0.0) when auto-flipping to next page',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      // تكبير الخط حتى تصبح صفحة ٣ (البقرة ٦ - ١٦) قابلة للتمرير الرأسي
+      final fontController = FontScaleScope.of(
+        tester.element(find.byType(MushafBookView)),
+      );
+      fontController.setScale(1.7);
+      await tester.pumpAndSettle();
+
+      // تشغيل آخر آية في صفحة ٣ (سورة البقرة آية ١٦) -> تمرير تلقائي نحو أسفل الصفحة
+      await tester.runAsync(
+        () => QuranAudioController.instance.playAyah(
+          surahNumber: 2,
+          ayahNumber: 16,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('صفحة ٣'), findsOneWidget);
+      final pageScrollView = tester.widget<SingleChildScrollView>(
+        find.descendant(
+          of: find.byType(MushafPageCard),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(pageScrollView.controller, isNotNull);
+      expect(pageScrollView.controller!.position.maxScrollExtent, greaterThan(0));
+      expect(pageScrollView.controller!.offset, greaterThan(0));
+
+      // انتهاء الآية ١٦ والانتقال التلقائي إلى أول آية في صفحة ٤ (البقرة ١٧)
+      // يجب أن يقلب للصفحة ٤ ويعود التمرير فوراً إلى أول الصفحة (0.0)
+      await tester.runAsync(() async {
+        fakeEngine.simulateCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('صفحة ٤'), findsOneWidget);
+      final nextPageScrollView = tester.widget<SingleChildScrollView>(
+        find.descendant(
+          of: find.byType(MushafPageCard),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      expect(nextPageScrollView.controller!.offset, 0.0);
+
+      await QuranAudioController.instance.stop();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'Browsing to another Surah keeps current audio playing without yanking page back, and pressing Play switches audio to the viewed Surah',
+    (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      // 1. بدء تشغيل صوت آية في الفاتحة
+      await tester.runAsync(
+        () => QuranAudioController.instance.playAyah(
+          surahNumber: 1,
+          ayahNumber: 2,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(QuranAudioController.instance.isPlaying, isTrue);
+      expect(QuranAudioController.instance.activeAyahKey, '1:2');
+
+      // 2. الذهاب إلى الفهرس واختيار سورة الكهف -> تفتح الكهف ويفضل صوت الفاتحة شغال بدون مقاطعة أو إرجاع قسري
+      await tester.tap(find.text('الفهرس'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'كهف');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('سورة الكهف'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('صفحة ٢٩٣ - ٢٩٤'), findsOneWidget);
+      expect(QuranAudioController.instance.isPlaying, isTrue);
+      expect(QuranAudioController.instance.activeAyahKey, '1:2');
+
+      // حتى مع انتقال الصوت للآية التالية في الفاتحة (١:٣) يظل المستخدم في صفحة سورة الكهف
+      await tester.runAsync(() async {
+        fakeEngine.simulateCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+      expect(QuranAudioController.instance.activeAyahKey, '1:3');
+      expect(find.textContaining('صفحة ٢٩٣ - ٢٩٤'), findsOneWidget);
+
+      // 3. عند الضغط على زر تشغيل سورة الكهف في المشغل -> تشتغل سورة الكهف (١٨:١) مكان الفاتحة مباشرة
+      final playCurrentBtn = find.byKey(
+        const ValueKey('audio_mini_play_current_btn'),
+      );
+      expect(playCurrentBtn, findsOneWidget);
+      await tester.tap(playCurrentBtn);
+      await tester.pumpAndSettle();
+
+      expect(QuranAudioController.instance.isPlaying, isTrue);
+      expect(QuranAudioController.instance.activeAyahKey, '18:1');
+      expect(playCurrentBtn, findsNothing);
+
+      // 4. تجربة الدخول لسورة الناس (تبدأ آخر صفحة ٦٠٤) ثم الضغط على تشغيل من قائمة الصوت في الشريط السفلي
+      await tester.tap(find.text('الفهرس'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'الناس');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('سورة الناس'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('صفحة ٦٠٣ - ٦٠٤'), findsOneWidget);
+      expect(QuranAudioController.instance.activeAyahKey, '18:1');
+
+      await tester.tap(find.byKey(const ValueKey('action_group_audio')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('تشغيل سورة الناس'));
+      await tester.pumpAndSettle();
+
+      expect(QuranAudioController.instance.isPlaying, isTrue);
+      expect(QuranAudioController.instance.activeAyahKey, '114:1');
 
       await QuranAudioController.instance.stop();
       await tester.pumpAndSettle();

@@ -16,6 +16,11 @@ class QuranAudioMiniPlayer extends StatelessWidget {
     required this.onOpenRepeatSheet,
     required this.onOpenSleepTimerSheet,
     required this.onOpenDownloadsSheet,
+    this.isPlayingOnOtherPage = false,
+    this.currentViewPlayLabel,
+    this.onPlayCurrentView,
+    this.onJumpToPlayingPage,
+    this.onOpenTafsir,
     this.onTapAyahInfo,
   });
 
@@ -24,6 +29,11 @@ class QuranAudioMiniPlayer extends StatelessWidget {
   final VoidCallback onOpenRepeatSheet;
   final VoidCallback onOpenSleepTimerSheet;
   final VoidCallback onOpenDownloadsSheet;
+  final bool isPlayingOnOtherPage;
+  final String? currentViewPlayLabel;
+  final VoidCallback? onPlayCurrentView;
+  final VoidCallback? onJumpToPlayingPage;
+  final VoidCallback? onOpenTafsir;
   final VoidCallback? onTapAyahInfo;
 
   static const List<double> _speedCycle = <double>[0.75, 1.0, 1.25, 1.5];
@@ -286,7 +296,16 @@ class QuranAudioMiniPlayer extends StatelessWidget {
                       onTap: onOpenSleepTimerSheet,
                     ),
 
-                    // 6. التحميل أوفلاين (يُظهر في الشاشات المتوسطة والكبيرة لتوفير مساحة الموبايل)
+                    // 6. التحميل أوفلاين وتفسير الآية الحالية (في الشاشات المتوسطة والكبيرة)
+                    if (!isCompact && onOpenTafsir != null)
+                      _MiniIconButton(
+                        buttonKey: const ValueKey('audio_mini_tafsir_btn'),
+                        tooltip: 'تفسير الآية الحالية',
+                        icon: Icons.menu_book_outlined,
+                        color: customColors.textSecondary,
+                        onTap: onOpenTafsir!,
+                      ),
+
                     if (!isCompact)
                       _MiniIconButton(
                         buttonKey: const ValueKey('audio_mini_downloads_btn'),
@@ -309,6 +328,83 @@ class QuranAudioMiniPlayer extends StatelessWidget {
               },
             ),
           ),
+
+          // شريط سياقي يظهر فقط عند تصفح سورة/صفحة أخرى أثناء استمرار التلاوة:
+          // يتيح تشغيل السورة الحالية فوراً مكان التلاوة الجارية أو الرجوع لصفحة التلاوة
+          if (isPlayingOnOtherPage && onPlayCurrentView != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: customColors.pillBg.withValues(alpha: 0.85),
+                border: Border(
+                  top: BorderSide(
+                    color: customColors.divider.withValues(alpha: 0.6),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: const ValueKey('audio_mini_play_current_btn'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: onPlayCurrentView,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.play_circle_filled_rounded,
+                              size: 18,
+                              color: customColors.navActive,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                currentViewPlayLabel ?? 'تشغيل الصفحة الحالية',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: customColors.navActive,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (onJumpToPlayingPage != null) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      key: const ValueKey('audio_mini_jump_playing_btn'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: onJumpToPlayingPage,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          'صفحة التلاوة',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: customColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
 
           // رسالة الخطأ عند تعذر التحميل مع زر إعادة المحاولة
           if (audioController.errorMessage != null)

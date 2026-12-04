@@ -61,6 +61,7 @@ class QuranAudioController extends ChangeNotifier {
   bool get isPlaying => _isPlaying;
   bool get isLoading => _isLoading;
   bool get isPausedBetweenAyahs => _isPausedBetweenAyahs;
+  bool get isActivelyPlaying => _isPlaying || _isPausedBetweenAyahs;
   String? get errorMessage => _errorMessage;
   String? get statusNotice => _statusNotice;
   Duration get position => _position;
@@ -155,7 +156,9 @@ class QuranAudioController extends ChangeNotifier {
     required int ayahNumber,
     bool resetRepeatCounters = true,
   }) async {
-    await QuranRepository.instance.ensureLoaded();
+    if (!QuranRepository.instance.isLoaded) {
+      await QuranRepository.instance.ensureLoaded();
+    }
     final target = QuranRepository.instance.getAyah(surahNumber, ayahNumber);
     if (target == null) return;
 
@@ -168,7 +171,9 @@ class QuranAudioController extends ChangeNotifier {
   }
 
   Future<void> playPage(int pageNumber) async {
-    await QuranRepository.instance.ensureLoaded();
+    if (!QuranRepository.instance.isLoaded) {
+      await QuranRepository.instance.ensureLoaded();
+    }
     final page = QuranRepository.instance.getPage(pageNumber);
     if (page.sections.isEmpty || page.sections.first.verses.isEmpty) return;
     final firstSection = page.sections.first;

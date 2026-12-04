@@ -29,6 +29,10 @@ class UserSettingsStorage {
   static const String _keyAudioReciterId = 'user_audio_reciter_id';
   static const String _keyAudioPlaybackSpeed = 'user_audio_playback_speed';
   static const String _keyAudioAutoFlipPage = 'user_audio_auto_flip_page';
+  static const String _keyTafsirFollowAudio = 'user_tafsir_follow_audio';
+  static const String _keyRecentQuranSearches = 'user_recent_quran_searches';
+
+  static const int _maxRecentQuranSearches = 10;
 
   static const double _minFontScale = 0.72;
   static const double _maxFontScale = 1.90;
@@ -49,9 +53,11 @@ class UserSettingsStorage {
   bool _silentInitialTafsirsDone = false;
   Set<String> _userDeletedTafsirs = <String>{};
   bool _showReaderBottomBar = true;
-  String _audioReciterId = 'husary_murattal';
+  String _audioReciterId = 'minshawi_mujawwad';
   double _audioPlaybackSpeed = 1.0;
   bool _audioAutoFlipPage = true;
+  bool _tafsirFollowAudio = false;
+  List<String> _recentQuranSearches = <String>[];
 
   AppThemeMode get themeMode => _themeMode;
   double get fontScale => _fontScale;
@@ -68,6 +74,9 @@ class UserSettingsStorage {
   String get audioReciterId => _audioReciterId;
   double get audioPlaybackSpeed => _audioPlaybackSpeed;
   bool get audioAutoFlipPage => _audioAutoFlipPage;
+  bool get tafsirFollowAudio => _tafsirFollowAudio;
+  List<String> get recentQuranSearches =>
+      List<String>.unmodifiable(_recentQuranSearches);
 
   /// تهيئة التخزين وقراءة القيم المحفوظة قبل تشغيل التطبيق لمنع أي وميض عند البدء
   Future<void> init({SharedPreferences? prefs}) async {
@@ -121,10 +130,14 @@ class UserSettingsStorage {
     );
     _showReaderBottomBar = storage.getBool(_keyShowReaderBottomBar) ?? true;
     _audioReciterId =
-        storage.getString(_keyAudioReciterId) ?? 'husary_murattal';
+        storage.getString(_keyAudioReciterId) ?? 'minshawi_mujawwad';
     _audioPlaybackSpeed = (storage.getDouble(_keyAudioPlaybackSpeed) ?? 1.0)
         .clamp(0.5, 2.0);
     _audioAutoFlipPage = storage.getBool(_keyAudioAutoFlipPage) ?? true;
+    _tafsirFollowAudio = storage.getBool(_keyTafsirFollowAudio) ?? false;
+    _recentQuranSearches = List<String>.from(
+      storage.getStringList(_keyRecentQuranSearches) ?? const <String>[],
+    );
   }
 
   Future<SharedPreferences?> _ensurePrefs() async {
@@ -297,6 +310,54 @@ class UserSettingsStorage {
     } catch (_) {}
   }
 
+  Future<void> setTafsirFollowAudio(bool follow) async {
+    _tafsirFollowAudio = follow;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setBool(_keyTafsirFollowAudio, follow);
+    } catch (_) {}
+  }
+
+  Future<void> addRecentQuranSearch(String query) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return;
+    _recentQuranSearches.remove(trimmed);
+    _recentQuranSearches.insert(0, trimmed);
+    if (_recentQuranSearches.length > _maxRecentQuranSearches) {
+      _recentQuranSearches = _recentQuranSearches.sublist(
+        0,
+        _maxRecentQuranSearches,
+      );
+    }
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setStringList(
+        _keyRecentQuranSearches,
+        List<String>.from(_recentQuranSearches),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> removeRecentQuranSearch(String query) async {
+    if (!_recentQuranSearches.remove(query)) return;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setStringList(
+        _keyRecentQuranSearches,
+        List<String>.from(_recentQuranSearches),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearRecentQuranSearches() async {
+    if (_recentQuranSearches.isEmpty) return;
+    _recentQuranSearches = <String>[];
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.remove(_keyRecentQuranSearches);
+    } catch (_) {}
+  }
+
   /// إعادة ضبط الحالة المؤقتة في الاختبارات وقراءة القيم الوهمية الجديدة
   @visibleForTesting
   Future<void> resetForTesting() async {
@@ -313,9 +374,11 @@ class UserSettingsStorage {
     _silentInitialTafsirsDone = false;
     _userDeletedTafsirs = <String>{};
     _showReaderBottomBar = true;
-    _audioReciterId = 'husary_murattal';
+    _audioReciterId = 'minshawi_mujawwad';
     _audioPlaybackSpeed = 1.0;
     _audioAutoFlipPage = true;
+    _tafsirFollowAudio = false;
+    _recentQuranSearches = <String>[];
     await init();
   }
 }

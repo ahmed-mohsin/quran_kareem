@@ -26,10 +26,20 @@ class QuranReaderController extends ChangeNotifier {
 
   final bool _persist;
   int _currentPage;
+  String? _highlightedAyahKey;
+  int? _preferredPlaySurahNumber;
+  int? _preferredPlayAyahNumber;
   final Set<String> _bookmarkedAyahs = <String>{};
   final Set<String> _savedForHifzAyahs = <String>{};
 
   int get currentPage => _currentPage;
+
+  /// مفتاح الآية المبرزة مؤقتاً بعد الانتقال إليها من نتائج البحث (رقم السورة:رقم الآية)
+  String? get highlightedAyahKey => _highlightedAyahKey;
+
+  /// السورة/الآية التي فتحها المستخدم تحديداً على الصفحة الحالية (مثل اختيار سورة تبدأ منتصف الصفحة من الفهرس)
+  int? get preferredPlaySurahNumber => _preferredPlaySurahNumber;
+  int? get preferredPlayAyahNumber => _preferredPlayAyahNumber;
 
   SurahMetadata get currentSurah => SurahIndexData.surahForPage(_currentPage);
 
@@ -79,18 +89,65 @@ class QuranReaderController extends ChangeNotifier {
     return added;
   }
 
-  void goToPage(int pageNumber) {
+  void goToPage(int pageNumber, {bool clearHighlight = true}) {
     final target = pageNumber.clamp(1, SampleMushafRepository.totalMushafPages);
-    if (_currentPage == target) return;
+    final highlightChanged = clearHighlight && _highlightedAyahKey != null;
+    final preferredChanged =
+        _preferredPlaySurahNumber != null || _preferredPlayAyahNumber != null;
+    if (_currentPage == target && !highlightChanged && !preferredChanged) {
+      return;
+    }
     _currentPage = target;
+    _preferredPlaySurahNumber = null;
+    _preferredPlayAyahNumber = null;
+    if (clearHighlight) {
+      _highlightedAyahKey = null;
+    }
     notifyListeners();
     if (_persist) {
       unawaited(UserSettingsStorage.instance.setLastPage(_currentPage));
     }
   }
 
+  /// الانتقال المباشر إلى آية محددة من نتائج البحث مع إبرازها داخل صفحة المصحف
+  void goToAyah({
+    required int pageNumber,
+    required int surahNumber,
+    required int ayahNumber,
+  }) {
+    final target = pageNumber.clamp(1, SampleMushafRepository.totalMushafPages);
+    final key = ayahKey(surahNumber, ayahNumber);
+    final pageChanged = _currentPage != target;
+    _currentPage = target;
+    _highlightedAyahKey = key;
+    _preferredPlaySurahNumber = surahNumber;
+    _preferredPlayAyahNumber = ayahNumber;
+    notifyListeners();
+    if (_persist && pageChanged) {
+      unawaited(UserSettingsStorage.instance.setLastPage(_currentPage));
+    }
+  }
+
+  void clearHighlightedAyah() {
+    if (_highlightedAyahKey == null) return;
+    _highlightedAyahKey = null;
+    notifyListeners();
+  }
+
   void goToSurah(SurahMetadata surah) {
-    goToPage(surah.startPage);
+    final target = surah.startPage.clamp(
+      1,
+      SampleMushafRepository.totalMushafPages,
+    );
+    final pageChanged = _currentPage != target;
+    _currentPage = target;
+    _highlightedAyahKey = null;
+    _preferredPlaySurahNumber = surah.number;
+    _preferredPlayAyahNumber = 1;
+    notifyListeners();
+    if (_persist && pageChanged) {
+      unawaited(UserSettingsStorage.instance.setLastPage(_currentPage));
+    }
   }
 
   void goToJuz(JuzMetadata juz) {

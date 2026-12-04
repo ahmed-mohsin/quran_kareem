@@ -52,6 +52,22 @@ class SurahIndexPage extends StatelessWidget {
                     readerController.goToPage(page);
                     onOpenMushafReader();
                   },
+                  onSelectSurah: (surah) {
+                    readerController.goToSurah(surah);
+                    onOpenMushafReader();
+                  },
+                  onSelectJuz: (juz) {
+                    readerController.goToJuz(juz);
+                    onOpenMushafReader();
+                  },
+                  onSelectAyah: (result) {
+                    readerController.goToAyah(
+                      pageNumber: result.pageNumber,
+                      surahNumber: result.surahNumber,
+                      ayahNumber: result.ayah.number,
+                    );
+                    onOpenMushafReader();
+                  },
                 );
               },
             ),

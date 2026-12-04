@@ -46,7 +46,7 @@ enum AppThemeMode {
     return switch (this) {
       AppThemeMode.day => Icons.wb_sunny_rounded,
       AppThemeMode.night => Icons.nightlight_round,
-      AppThemeMode.midnight => Icons.auto_awesome_rounded,
+      AppThemeMode.midnight => Icons.nights_stay_rounded,
       AppThemeMode.madinah => Icons.mosque_rounded,
       AppThemeMode.chromatic => Icons.tonality_rounded,
       AppThemeMode.mono => Icons.filter_b_and_w_rounded,

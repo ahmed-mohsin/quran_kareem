@@ -45,17 +45,26 @@ class QuranReciter {
 /// فهرس القراء المعتمدين (١٨ قارئاً: مرتل، مصحف معلم، مجود)
 abstract final class QuranReciters {
   static const QuranReciter defaultReciter = QuranReciter(
-    id: 'husary_murattal',
-    nameAr: 'الشيخ محمود خليل الحصري',
-    shortNameAr: 'الحصري',
-    style: ReciterStyle.murattal,
+    id: 'minshawi_mujawwad',
+    nameAr: 'المنشاوي (مجود)',
+    shortNameAr: 'المنشاوي مجود',
+    style: ReciterStyle.mujawwad,
     countryAr: 'مصر',
-    everyAyahFolder: 'Husary_128kbps',
-    bitrateKbps: 128,
+    everyAyahFolder: 'Minshawy_Mujawwad_192kbps',
+    bitrateKbps: 192,
   );
 
   static const List<QuranReciter> all = <QuranReciter>[
     defaultReciter,
+    QuranReciter(
+      id: 'husary_murattal',
+      nameAr: 'الشيخ محمود خليل الحصري',
+      shortNameAr: 'الحصري',
+      style: ReciterStyle.murattal,
+      countryAr: 'مصر',
+      everyAyahFolder: 'Husary_128kbps',
+      bitrateKbps: 128,
+    ),
     QuranReciter(
       id: 'minshawi_murattal',
       nameAr: 'الشيخ محمد صديق المنشاوي',
@@ -183,15 +192,6 @@ abstract final class QuranReciters {
       countryAr: 'مصر',
       everyAyahFolder: 'Husary_128kbps_Mujawwad',
       bitrateKbps: 128,
-    ),
-    QuranReciter(
-      id: 'minshawi_mujawwad',
-      nameAr: 'المنشاوي (مجود)',
-      shortNameAr: 'المنشاوي مجود',
-      style: ReciterStyle.mujawwad,
-      countryAr: 'مصر',
-      everyAyahFolder: 'Minshawy_Mujawwad_192kbps',
-      bitrateKbps: 192,
     ),
     QuranReciter(
       id: 'abdulbasit_mujawwad',

@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/font_scale_controller.dart';
@@ -29,13 +32,14 @@ class AyahTapSelection {
 }
 
 /// تصميم الصفحة الواحدة للمصحف الشريف يتكيف تلقائياً مع أي حجم شاشة ويدعم الصفحات متعددة السور والنقر على كل آية
-class MushafPageCard extends StatelessWidget {
+class MushafPageCard extends StatefulWidget {
   const MushafPageCard({
     super.key,
     required this.pageData,
     required this.isRightPage,
     this.onAyahTap,
     this.selectedAyahKey,
+    this.highlightedAyahKey,
     this.playingAyahKey,
     this.bookmarkedAyahKeys = const <String>{},
     this.savedAyahKeys = const <String>{},
@@ -45,9 +49,191 @@ class MushafPageCard extends StatelessWidget {
   final bool isRightPage;
   final ValueChanged<AyahTapSelection>? onAyahTap;
   final String? selectedAyahKey;
+  final String? highlightedAyahKey;
   final String? playingAyahKey;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
+
+  @override
+  State<MushafPageCard> createState() => _MushafPageCardState();
+}
+
+class _MushafPageCardState extends State<MushafPageCard> {
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _scrollViewKey = GlobalKey();
+  final Map<int, GlobalKey> _sectionTextKeys = <int, GlobalKey>{};
+
+  GlobalKey _keyForSection(int index) =>
+      _sectionTextKeys.putIfAbsent(index, GlobalKey.new);
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleScrollSync(pageChanged: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant MushafPageCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final pageChanged =
+        oldWidget.pageData.pageNumber != widget.pageData.pageNumber;
+    final activeChanged =
+        oldWidget.playingAyahKey != widget.playingAyahKey ||
+        oldWidget.highlightedAyahKey != widget.highlightedAyahKey;
+
+    if (pageChanged) {
+      // عند تقليب الصفحة: العودة فوراً إلى أعلى الصفحة الجديدة قبل أي تمرير لاحق
+      if (_scrollController.hasClients && _scrollController.offset != 0.0) {
+        _scrollController.jumpTo(0.0);
+      }
+      _scheduleScrollSync(pageChanged: true);
+    } else if (activeChanged) {
+      _scheduleScrollSync(pageChanged: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _scheduleScrollSync({required bool pageChanged}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncScrollToActiveAyah(pageChanged: pageChanged);
+    });
+  }
+
+  void _syncScrollToActiveAyah({required bool pageChanged}) {
+    if (!_scrollController.hasClients) return;
+
+    if (pageChanged && _scrollController.offset != 0.0) {
+      _scrollController.jumpTo(0.0);
+    }
+
+    final targetKey = widget.playingAyahKey ?? widget.highlightedAyahKey;
+    if (targetKey == null) return;
+
+    int? matchedSectionIdx;
+    int? matchedVerseIdx;
+    for (int s = 0; s < widget.pageData.sections.length; s++) {
+      final section = widget.pageData.sections[s];
+      for (int v = 0; v < section.verses.length; v++) {
+        final key = QuranReaderController.ayahKey(
+          section.surahNumber,
+          section.verses[v].number,
+        );
+        if (key == targetKey) {
+          matchedSectionIdx = s;
+          matchedVerseIdx = v;
+          break;
+        }
+      }
+      if (matchedSectionIdx != null) break;
+    }
+
+    if (matchedSectionIdx == null || matchedVerseIdx == null) return;
+
+    // أول آية في الصفحة -> عرض رأس الصفحة بالكامل (اسم السورة والبسملة وبداية الآيات)
+    if (matchedSectionIdx == 0 && matchedVerseIdx == 0) {
+      if (_scrollController.offset > 0.0) {
+        if (pageChanged) {
+          _scrollController.jumpTo(0.0);
+        } else {
+          unawaited(
+            _scrollController.animateTo(
+              0.0,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeOutCubic,
+            ),
+          );
+        }
+      }
+      return;
+    }
+
+    final position = _scrollController.position;
+    if (position.maxScrollExtent <= 0.0) return;
+
+    final sectionTextObj = _sectionTextKeys[matchedSectionIdx]
+        ?.currentContext
+        ?.findRenderObject();
+    final viewportObj = _scrollViewKey.currentContext?.findRenderObject();
+    if (sectionTextObj is! RenderParagraph || viewportObj is! RenderBox) {
+      return;
+    }
+
+    final quranFont = FontScaleScope.of(context).quranFont;
+    final section = widget.pageData.sections[matchedSectionIdx];
+    final charRange = _findAyahCharRange(section, targetKey, quranFont);
+    if (charRange == null) return;
+
+    final boxes = sectionTextObj.getBoxesForSelection(
+      TextSelection(baseOffset: charRange.start, extentOffset: charRange.end),
+    );
+    if (boxes.isEmpty) return;
+
+    final boxTop = boxes.first.top;
+    final boxBottom = boxes.last.bottom;
+    final topInViewport = sectionTextObj
+        .localToGlobal(Offset(0, boxTop), ancestor: viewportObj)
+        .dy;
+    final bottomInViewport = sectionTextObj
+        .localToGlobal(Offset(0, boxBottom), ancestor: viewportObj)
+        .dy;
+
+    final viewportHeight = position.viewportDimension;
+    const edgePadding = 24.0;
+    if (topInViewport >= edgePadding &&
+        bottomInViewport <= viewportHeight - edgePadding) {
+      return;
+    }
+
+    final currentOffset = _scrollController.offset;
+    final ayahTopInContent = currentOffset + topInViewport;
+    final targetOffset = (ayahTopInContent - viewportHeight * 0.24).clamp(
+      0.0,
+      position.maxScrollExtent,
+    );
+
+    if ((targetOffset - currentOffset).abs() <= 2.0) return;
+
+    unawaited(
+      _scrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      ),
+    );
+  }
+
+  static ({int start, int end})? _findAyahCharRange(
+    MushafPageSection section,
+    String targetKey,
+    QuranFontFamily quranFont,
+  ) {
+    int offset = 0;
+    for (final ayah in section.verses) {
+      final sajdaMark = ayah.isSajda ? '۩ ' : '';
+      final displayText = quranFont == QuranFontFamily.uthmanicWarsh
+          ? ayah.text.replaceAll('\u0671', '\u0627')
+          : ayah.text;
+      final verseText = '$displayText ';
+      final badgeText = '$sajdaMark﴿${toArabicDigits(ayah.number)}﴾ ';
+      final start = offset;
+      final end = offset + verseText.length + badgeText.length;
+      final key = QuranReaderController.ayahKey(
+        section.surahNumber,
+        ayah.number,
+      );
+      if (key == targetKey) {
+        return (start: start, end: end);
+      }
+      offset = end;
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +241,7 @@ class MushafPageCard extends StatelessWidget {
     final fontController = FontScaleScope.of(context);
     final fontScale = fontController.scale;
     final quranFont = fontController.quranFont;
+    final pageData = widget.pageData;
 
     return ColoredBox(
       color: mushafColors.paperBackground,
@@ -83,9 +270,9 @@ class MushafPageCard extends StatelessWidget {
 
           return Padding(
             padding: EdgeInsets.fromLTRB(
-              isRightPage ? outerPad * 1.15 : outerPad * 0.85,
+              widget.isRightPage ? outerPad * 1.15 : outerPad * 0.85,
               outerPad * 0.85,
-              isRightPage ? outerPad * 0.85 : outerPad * 1.15,
+              widget.isRightPage ? outerPad * 0.85 : outerPad * 1.15,
               outerPad * 0.85,
             ),
             child: Column(
@@ -110,6 +297,8 @@ class MushafPageCard extends StatelessWidget {
                       ),
                       child: Center(
                         child: SingleChildScrollView(
+                          key: _scrollViewKey,
+                          controller: _scrollController,
                           physics: fontScale > 1.05
                               ? const ClampingScrollPhysics()
                               : const NeverScrollableScrollPhysics(),
@@ -129,16 +318,18 @@ class MushafPageCard extends StatelessWidget {
                                 _PageSectionBlock(
                                   pageNumber: pageData.pageNumber,
                                   section: pageData.sections[i],
+                                  textKey: _keyForSection(i),
                                   scale: scale,
                                   fontScale: fontScale,
                                   baseFontSize: baseFontSize,
                                   isCentered: isOpeningPage,
                                   quranFont: quranFont,
-                                  selectedAyahKey: selectedAyahKey,
-                                  playingAyahKey: playingAyahKey,
-                                  bookmarkedAyahKeys: bookmarkedAyahKeys,
-                                  savedAyahKeys: savedAyahKeys,
-                                  onAyahTap: onAyahTap,
+                                  selectedAyahKey: widget.selectedAyahKey,
+                                  highlightedAyahKey: widget.highlightedAyahKey,
+                                  playingAyahKey: widget.playingAyahKey,
+                                  bookmarkedAyahKeys: widget.bookmarkedAyahKeys,
+                                  savedAyahKeys: widget.savedAyahKeys,
+                                  onAyahTap: widget.onAyahTap,
                                 ),
                               ],
                             ],
@@ -168,12 +359,14 @@ class _PageSectionBlock extends StatelessWidget {
   const _PageSectionBlock({
     required this.pageNumber,
     required this.section,
+    required this.textKey,
     required this.scale,
     required this.fontScale,
     required this.baseFontSize,
     required this.isCentered,
     required this.quranFont,
     required this.selectedAyahKey,
+    required this.highlightedAyahKey,
     required this.playingAyahKey,
     required this.bookmarkedAyahKeys,
     required this.savedAyahKeys,
@@ -182,12 +375,14 @@ class _PageSectionBlock extends StatelessWidget {
 
   final int pageNumber;
   final MushafPageSection section;
+  final GlobalKey textKey;
   final double scale;
   final double fontScale;
   final double baseFontSize;
   final bool isCentered;
   final QuranFontFamily quranFont;
   final String? selectedAyahKey;
+  final String? highlightedAyahKey;
   final String? playingAyahKey;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
@@ -233,10 +428,12 @@ class _PageSectionBlock extends StatelessWidget {
           surahNumber: section.surahNumber,
           surahName: section.surahName,
           verses: section.verses,
+          textKey: textKey,
           isCentered: isCentered,
           fontSize: baseFontSize * fontScale,
           quranFont: quranFont,
           selectedAyahKey: selectedAyahKey,
+          highlightedAyahKey: highlightedAyahKey,
           playingAyahKey: playingAyahKey,
           bookmarkedAyahKeys: bookmarkedAyahKeys,
           savedAyahKeys: savedAyahKeys,
@@ -363,10 +560,12 @@ class _InteractiveVersesText extends StatefulWidget {
     required this.surahNumber,
     required this.surahName,
     required this.verses,
+    required this.textKey,
     required this.isCentered,
     required this.fontSize,
     required this.quranFont,
     required this.selectedAyahKey,
+    required this.highlightedAyahKey,
     required this.playingAyahKey,
     required this.bookmarkedAyahKeys,
     required this.savedAyahKeys,
@@ -377,10 +576,12 @@ class _InteractiveVersesText extends StatefulWidget {
   final int surahNumber;
   final String surahName;
   final List<AyahItem> verses;
+  final GlobalKey textKey;
   final bool isCentered;
   final double fontSize;
   final QuranFontFamily quranFont;
   final String? selectedAyahKey;
+  final String? highlightedAyahKey;
   final String? playingAyahKey;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
@@ -458,6 +659,7 @@ class _InteractiveVersesTextState extends State<_InteractiveVersesText> {
         ayah.number,
       );
       final isSelected = widget.selectedAyahKey == key;
+      final isHighlighted = widget.highlightedAyahKey == key;
       final isPlaying = widget.playingAyahKey == key;
       final isBookmarked = widget.bookmarkedAyahKeys.contains(key);
       final isSaved = widget.savedAyahKeys.contains(key);
@@ -467,6 +669,8 @@ class _InteractiveVersesTextState extends State<_InteractiveVersesText> {
           ? mushafColors.ornamentPrimary.withValues(alpha: 0.24)
           : isSelected
           ? mushafColors.ornamentPrimary.withValues(alpha: 0.16)
+          : isHighlighted
+          ? mushafColors.ornamentGold.withValues(alpha: 0.28)
           : isSaved
           ? mushafColors.ornamentGold.withValues(alpha: 0.10)
           : null;
@@ -505,6 +709,7 @@ class _InteractiveVersesTextState extends State<_InteractiveVersesText> {
     }
 
     return Text.rich(
+      key: widget.textKey,
       TextSpan(
         style: TextStyle(
           fontFamily: widget.quranFont.fontFamily,

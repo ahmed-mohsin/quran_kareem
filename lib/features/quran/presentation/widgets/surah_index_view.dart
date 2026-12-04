@@ -7,10 +7,12 @@ import '../../../../core/theme/app_colors_extension.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/font_scale_controller.dart';
 import '../../../../core/theme/mushaf_theme_colors.dart';
+import '../../data/quran_repository.dart';
 import '../../data/sample_mushaf_pages.dart';
 import '../../data/surah_index_data.dart';
+import 'quran_search_view.dart';
 
-enum _IndexMode { surahs, juzs }
+enum _IndexMode { surahs, juzs, ayahs }
 
 /// واجهة فهرس السور والأجزاء المتجاوبة بالكامل:
 /// تصلح للعرض كشاشة رئيسية كاملة (في تبويب الفهرس) أو كنافذة منبثقة سريعة فوق المصحف.
@@ -19,12 +21,18 @@ class SurahIndexView extends StatefulWidget {
     super.key,
     required this.currentPage,
     required this.onSelectPage,
+    this.onSelectSurah,
+    this.onSelectJuz,
+    this.onSelectAyah,
     this.isCompactModal = false,
     this.trailingHeaderActions,
   });
 
   final int currentPage;
   final ValueChanged<int> onSelectPage;
+  final ValueChanged<SurahMetadata>? onSelectSurah;
+  final ValueChanged<JuzMetadata>? onSelectJuz;
+  final ValueChanged<AyahSearchResult>? onSelectAyah;
   final bool isCompactModal;
   final List<Widget>? trailingHeaderActions;
 
@@ -44,12 +52,44 @@ class _SurahIndexViewState extends State<SurahIndexView> {
     super.dispose();
   }
 
+  void _handleSelectSurah(SurahMetadata surah) {
+    final handler = widget.onSelectSurah;
+    if (handler != null) {
+      handler(surah);
+    } else {
+      widget.onSelectPage(surah.startPage);
+    }
+  }
+
+  void _handleSelectJuz(JuzMetadata juz) {
+    final handler = widget.onSelectJuz;
+    if (handler != null) {
+      handler(juz);
+    } else {
+      widget.onSelectPage(juz.startPage);
+    }
+  }
+
+  void _handleSelectAyah(AyahSearchResult result) {
+    final handler = widget.onSelectAyah;
+    if (handler != null) {
+      handler(result);
+    } else {
+      widget.onSelectPage(result.pageNumber);
+    }
+  }
+
+  void _setSearchQuery(String value) {
+    _searchController.text = value;
+    _searchController.selection = TextSelection.collapsed(offset: value.length);
+    setState(() => _searchQuery = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = ResponsiveScope.of(context);
     final theme = Theme.of(context);
     final customColors = context.colors;
-    final mushafColors = MushafThemeColors.of(context);
     final currentSurah = SurahIndexData.surahForPage(widget.currentPage);
 
     final filteredSurahs = SurahIndexData.search(
@@ -121,12 +161,15 @@ class _SurahIndexViewState extends State<SurahIndexView> {
                 controller: _searchController,
                 onChanged: (value) => setState(() {
                   _searchQuery = value;
-                  if (value.trim().isNotEmpty) {
+                  if (value.trim().isNotEmpty &&
+                      _indexMode == _IndexMode.juzs) {
                     _indexMode = _IndexMode.surahs;
                   }
                 }),
                 decoration: InputDecoration(
-                  hintText: 'ابحث باسم السورة أو رقمها أو رقم الصفحة...',
+                  hintText: _indexMode == _IndexMode.ayahs
+                      ? 'ابحث بأي كلمة أو عبارة في المصحف كله...'
+                      : 'ابحث باسم السورة أو رقم الصفحة أو كلمة في الآيات...',
                   prefixIcon: Icon(
                     Icons.search_rounded,
                     color: customColors.navActive,
@@ -170,13 +213,18 @@ class _SurahIndexViewState extends State<SurahIndexView> {
               segments: const [
                 ButtonSegment(
                   value: _IndexMode.surahs,
-                  icon: Icon(Icons.format_list_numbered_rtl_rounded, size: 18),
-                  label: Text('السور (١١٤)'),
+                  icon: Icon(Icons.format_list_numbered_rtl_rounded, size: 17),
+                  label: Text('السور'),
                 ),
                 ButtonSegment(
                   value: _IndexMode.juzs,
-                  icon: Icon(Icons.grid_view_rounded, size: 18),
-                  label: Text('الأجزاء (٣٠)'),
+                  icon: Icon(Icons.grid_view_rounded, size: 17),
+                  label: Text('الأجزاء'),
+                ),
+                ButtonSegment(
+                  value: _IndexMode.ayahs,
+                  icon: Icon(Icons.manage_search_rounded, size: 17),
+                  label: Text('الآيات'),
                 ),
               ],
               selected: {_indexMode},
@@ -234,13 +282,8 @@ class _SurahIndexViewState extends State<SurahIndexView> {
                       return Padding(
                         padding: const EdgeInsets.only(left: 8),
                         child: ActionChip(
-                          avatar: Icon(
-                            Icons.bolt_rounded,
-                            size: 16,
-                            color: mushafColors.ornamentGold,
-                          ),
                           label: Text(surah.nameAr),
-                          onPressed: () => widget.onSelectPage(surah.startPage),
+                          onPressed: () => _handleSelectSurah(surah),
                         ),
                       );
                     },
@@ -252,22 +295,113 @@ class _SurahIndexViewState extends State<SurahIndexView> {
           const SizedBox(height: 12),
         ],
 
-        // 4. القائمة أو الشبكة المتجاوبة للسور أو الأجزاء
-        Expanded(
-          child: _indexMode == _IndexMode.surahs
-              ? _buildSurahsGrid(
-                  context,
-                  surahs: filteredSurahs,
-                  columns: columns,
-                  activeSurahNumber: currentSurah.number,
-                )
-              : _buildJuzsGrid(
-                  context,
-                  columns: columns,
-                  activeJuzNumber: SurahIndexData.juzForPage(
-                    widget.currentPage,
+        // زر انتقال سريع للبحث في جميع آيات المصحف عند الكتابة في وضع السور
+        if (_indexMode == _IndexMode.surahs && _searchQuery.trim().isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: ListenableBuilder(
+              listenable: QuranRepository.instance,
+              builder: (context, _) {
+                final ayahMatches = QuranRepository.instance
+                    .searchQuran(_searchQuery)
+                    .totalMatches;
+                return Material(
+                  color: customColors.pillBg,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    key: const ValueKey('surah_index_search_in_ayahs_btn'),
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => setState(() => _indexMode = _IndexMode.ayahs),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: customColors.navActive.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.manage_search_rounded,
+                            size: 18,
+                            color: customColors.navActive,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'البحث عن "${_searchQuery.trim()}" في آيات المصحف كله',
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: customColors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          if (ayahMatches > 0) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: customColors.navActive.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                '${toArabicDigits(ayahMatches)} آية',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: customColors.navActive,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_left_rounded,
+                            size: 18,
+                            color: customColors.navActive,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
+                );
+              },
+            ),
+          ),
+
+        // 4. القائمة أو الشبكة المتجاوبة للسور أو الأجزاء أو بحث الآيات
+        Expanded(
+          child: switch (_indexMode) {
+            _IndexMode.surahs => _buildSurahsGrid(
+              context,
+              surahs: filteredSurahs,
+              columns: columns,
+              activeSurahNumber: currentSurah.number,
+            ),
+            _IndexMode.juzs => _buildJuzsGrid(
+              context,
+              columns: columns,
+              activeJuzNumber: SurahIndexData.juzForPage(widget.currentPage),
+            ),
+            _IndexMode.ayahs => QuranSearchView(
+              currentSurahNumber: currentSurah.number,
+              externalQuery: _searchQuery,
+              onPickSuggestion: _setSearchQuery,
+              showHeader: false,
+              autofocus: false,
+              onSelectAyah: _handleSelectAyah,
+            ),
+          },
         ),
       ],
     );
@@ -294,6 +428,12 @@ class _SurahIndexViewState extends State<SurahIndexView> {
               'لا توجد سورة مطابقة للبحث "$_searchQuery"',
               style: TextStyle(color: context.colors.textSecondary),
             ),
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: () => setState(() => _indexMode = _IndexMode.ayahs),
+              icon: const Icon(Icons.manage_search_rounded, size: 18),
+              label: const Text('ابحث في آيات المصحف كله'),
+            ),
           ],
         ),
       );
@@ -308,7 +448,7 @@ class _SurahIndexViewState extends State<SurahIndexView> {
           return _SurahTileCard(
             surah: surah,
             isActive: surah.number == activeSurahNumber,
-            onTap: () => widget.onSelectPage(surah.startPage),
+            onTap: () => _handleSelectSurah(surah),
           );
         },
       );
@@ -332,7 +472,7 @@ class _SurahIndexViewState extends State<SurahIndexView> {
                     return _SurahTileCard(
                       surah: surah,
                       isActive: surah.number == activeSurahNumber,
-                      onTap: () => widget.onSelectPage(surah.startPage),
+                      onTap: () => _handleSelectSurah(surah),
                     );
                   },
                 ),
@@ -369,7 +509,7 @@ class _SurahIndexViewState extends State<SurahIndexView> {
                     return _JuzTileCard(
                       juz: juz,
                       isActive: juz.number == activeJuzNumber,
-                      onTap: () => widget.onSelectPage(juz.startPage),
+                      onTap: () => _handleSelectJuz(juz),
                     );
                   },
                 ),
@@ -707,6 +847,9 @@ Future<void> showQuickSurahIndexModal({
   required BuildContext context,
   required int currentPage,
   required ValueChanged<int> onSelectPage,
+  ValueChanged<SurahMetadata>? onSelectSurah,
+  ValueChanged<JuzMetadata>? onSelectJuz,
+  ValueChanged<AyahSearchResult>? onSelectAyah,
 }) {
   final layout = ResponsiveScope.of(context);
   final responsiveController = ResponsiveScope.controllerOf(context);
@@ -739,6 +882,24 @@ Future<void> showQuickSurahIndexModal({
                   Navigator.of(dialogContext).pop();
                   onSelectPage(page);
                 },
+                onSelectSurah: onSelectSurah == null
+                    ? null
+                    : (surah) {
+                        Navigator.of(dialogContext).pop();
+                        onSelectSurah(surah);
+                      },
+                onSelectJuz: onSelectJuz == null
+                    ? null
+                    : (juz) {
+                        Navigator.of(dialogContext).pop();
+                        onSelectJuz(juz);
+                      },
+                onSelectAyah: onSelectAyah == null
+                    ? null
+                    : (result) {
+                        Navigator.of(dialogContext).pop();
+                        onSelectAyah(result);
+                      },
               ),
             ),
           ),
@@ -770,6 +931,24 @@ Future<void> showQuickSurahIndexModal({
                 Navigator.of(sheetContext).pop();
                 onSelectPage(page);
               },
+              onSelectSurah: onSelectSurah == null
+                  ? null
+                  : (surah) {
+                      Navigator.of(sheetContext).pop();
+                      onSelectSurah(surah);
+                    },
+              onSelectJuz: onSelectJuz == null
+                  ? null
+                  : (juz) {
+                      Navigator.of(sheetContext).pop();
+                      onSelectJuz(juz);
+                    },
+              onSelectAyah: onSelectAyah == null
+                  ? null
+                  : (result) {
+                      Navigator.of(sheetContext).pop();
+                      onSelectAyah(result);
+                    },
             ),
           ),
         ),
