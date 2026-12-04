@@ -24,6 +24,13 @@ class _WebAudioOfflineStore implements AudioOfflineStore {
   ) async => false;
 
   @override
+  Future<Uint8List?> readAyahBytes(
+    String reciterId,
+    int surahNumber,
+    int ayahNumber,
+  ) async => null;
+
+  @override
   Future<void> saveAyahBytes(
     String reciterId,
     int surahNumber,

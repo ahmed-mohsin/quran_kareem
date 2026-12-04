@@ -837,6 +837,12 @@ void main() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(ShareService.channel, (call) async {
             shareCalls.add(call);
+            if (call.method == 'composeVideo') {
+              return <String, Object>{
+                'path': '/tmp/ayah_1_1_minshawi_mujawwad.mp4',
+                'sizeBytes': 420000,
+              };
+            }
             return true;
           });
       addTearDown(
@@ -910,6 +916,120 @@ void main() {
       final textArgs = shareCalls.last.arguments as Map<dynamic, dynamic>;
       expect(textArgs['text'], contains('سورة الفاتحة'));
       expect(textArgs['text'], contains('﴿'));
+
+      // 3. تجربة وضع "فيديو بالصوت": تصميم خاص للفيديو -> تجهيز وعرض أولاً -> ثم مشاركة الفيديو
+      await AudioOfflineManager.instance.resetForTesting(
+        store: InMemoryAudioOfflineStore(),
+        httpClient: MockClient(
+          (_) async => http.Response.bytes(
+            const <int>[0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00],
+            200,
+          ),
+        ),
+      );
+      await tester.tapAt(Offset(fatihaRect.center.dx, fatihaRect.top + 18));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ayah_action_share')));
+      await tester.pumpAndSettle();
+
+      // الانتقال لتبويب الفيديو والتحقق من ظهور بطاقة الفيديو الخاصة (المحراب الذهبي) مع اسم القارئ وبدون جزء/صفحة
+      expect(find.byKey(const ValueKey('share_mode_video')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('share_mode_video')));
+      await tester.pumpAndSettle();
+
+      final videoCardFinder = find.byKey(
+        const ValueKey('ayah_video_card_preview'),
+      );
+      expect(videoCardFinder, findsOneWidget);
+      expect(
+        find.descendant(
+          of: videoCardFinder,
+          matching: find.textContaining('الجزء'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: videoCardFinder,
+          matching: find.textContaining('ص '),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: videoCardFinder,
+          matching: find.textContaining('المنشاوي'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: videoCardFinder,
+          matching: find.byKey(const ValueKey('ayah_video_islamic_progress')),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('share_video_reciter_btn')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('prepare_video_btn')), findsOneWidget);
+
+      // الضغط على "تجهيز وعرض الفيديو" -> يستدعي composeVideo ثم يعرض مشغل المعاينة قبل المشاركة
+      await tester.tap(find.byKey(const ValueKey('prepare_video_btn')));
+      for (int i = 0; i < 40 && shareCalls.length < 3; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+
+      expect(shareCalls.length, 3);
+      expect(shareCalls.last.method, 'composeVideo');
+      final composeArgs = shareCalls.last.arguments as Map<dynamic, dynamic>;
+      final videoImageBytes = composeArgs['imageBytes'] as Uint8List;
+      final videoAudioBytes = composeArgs['audioBytes'] as Uint8List;
+      expect(videoImageBytes.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+      expect(videoAudioBytes.sublist(0, 3), [0x49, 0x44, 0x33]);
+      expect(composeArgs['fileName'], endsWith('_minshawi_mujawwad.mp4'));
+      expect(composeArgs['bgColor'], 0xFF05221B);
+      final progressRect = composeArgs['progressRect'] as List<dynamic>;
+      expect(progressRect.length, 4);
+      expect((progressRect[2] as num).toDouble(), greaterThan(0.5));
+      expect((progressRect[3] as num).toDouble(), greaterThan(0.02));
+
+      // النافذة ما زالت مفتوحة على شاشة العرض (المعاينة) وتعرض شريط التقدّم الإسلامي الحي ولم تُفتح المشاركة بعد
+      expect(find.byKey(const ValueKey('ayah_share_sheet')), findsOneWidget);
+      expect(find.byKey(const ValueKey('video_preview_player')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('video_preview_islamic_progress_overlay')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('video_preview_scrubber')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('video_preview_play_btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('share_ready_video_btn')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('edit_video_btn')), findsOneWidget);
+
+      // الضغط على "مشاركة الفيديو" بعد العرض -> يستدعي shareFile بالملف الجاهز ويغلق النافذة
+      await tester.tap(find.byKey(const ValueKey('share_ready_video_btn')));
+      await tester.pumpAndSettle();
+
+      expect(shareCalls.length, 4);
+      expect(shareCalls.last.method, 'shareFile');
+      final shareFileArgs = shareCalls.last.arguments as Map<dynamic, dynamic>;
+      expect(shareFileArgs['path'], '/tmp/ayah_1_1_minshawi_mujawwad.mp4');
+      expect(shareFileArgs['mimeType'], 'video/mp4');
+      expect(find.byKey(const ValueKey('ayah_share_sheet')), findsNothing);
     },
   );
 }

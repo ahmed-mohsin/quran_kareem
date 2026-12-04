@@ -146,6 +146,53 @@ class AudioOfflineManager extends ChangeNotifier {
     return _store.getLocalFilePath(reciterId, surahNumber, ayahNumber);
   }
 
+  /// قراءة ملف MP3 للآية من التخزين المحلي أو تحميله فورياً لاستخدامه في مشاركة الفيديو
+  Future<Uint8List?> fetchAyahAudioBytes(
+    QuranReciter reciter,
+    int surahNumber,
+    int ayahNumber,
+  ) async {
+    final cached = await _store.readAyahBytes(
+      reciter.id,
+      surahNumber,
+      ayahNumber,
+    );
+    if (cached != null && cached.isNotEmpty) return cached;
+
+    final client = _injectedClient ?? http.Client();
+    final ownsClient = _injectedClient == null;
+    try {
+      final response = await client
+          .get(Uri.parse(reciter.ayahUrl(surahNumber, ayahNumber)))
+          .timeout(const Duration(seconds: 25));
+      if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+        final bytes = response.bodyBytes;
+        if (_store.supportsPersistentFiles) {
+          unawaited(
+            _store
+                .saveAyahBytes(reciter.id, surahNumber, ayahNumber, bytes)
+                .then((_) {
+                  _indexByReciter
+                      .putIfAbsent(reciter.id, () => <int, Set<int>>{})
+                      .putIfAbsent(surahNumber, () => <int>{})
+                      .add(ayahNumber);
+                  _bytesByReciter[reciter.id] =
+                      (_bytesByReciter[reciter.id] ?? 0) + bytes.length;
+                  notifyListeners();
+                }),
+          );
+        }
+        return bytes;
+      }
+    } catch (_) {
+    } finally {
+      if (ownsClient) {
+        client.close();
+      }
+    }
+    return null;
+  }
+
   void cancelDownload(String taskKey) {
     if (_activeDownloads.containsKey(taskKey)) {
       _cancelledTasks.add(taskKey);

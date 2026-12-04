@@ -1,8 +1,18 @@
+import 'package:flutter/foundation.dart' show immutable;
 import 'package:flutter/services.dart';
 
 import 'share_service_io.dart'
     if (dart.library.js_interop) 'share_service_web.dart'
     as impl;
+
+/// نتيجة تجهيز فيديو الآية قبل عرضه أو مشاركته
+@immutable
+class ComposedVideoResult {
+  const ComposedVideoResult({required this.filePath, required this.sizeBytes});
+
+  final String filePath;
+  final int sizeBytes;
+}
 
 /// نتيجة عملية المشاركة
 enum ShareOutcome {
@@ -62,5 +72,64 @@ abstract final class ShareService {
       await Clipboard.setData(ClipboardData(text: fallbackText.trim()));
     }
     return ShareOutcome.copiedFallback;
+  }
+
+  /// دمج بطاقة الآية (PNG) مع تلاوتها (MP3) في ملف فيديو MP4 محلي جاهز للعرض ثم المشاركة
+  static Future<ComposedVideoResult?> composeVideo({
+    required Uint8List imageBytes,
+    required Uint8List audioBytes,
+    required String fileName,
+    int bgColor = 0xFF05221B,
+    List<double>? progressRect,
+  }) async {
+    if (imageBytes.isEmpty || audioBytes.isEmpty) return null;
+    return impl.platformComposeVideo(
+      imageBytes: imageBytes,
+      audioBytes: audioBytes,
+      fileName: fileName,
+      bgColor: bgColor,
+      progressRect: progressRect,
+    );
+  }
+
+  /// مشاركة ملف فيديو MP4 مُجهَّز مسبقاً عبر النظام فوراً دون إعادة ترميز
+  static Future<bool> shareVideoFile({
+    required String filePath,
+    String? subject,
+    String? caption,
+    Offset? anchorPosition,
+  }) async {
+    if (filePath.trim().isEmpty) return false;
+    return impl.platformShareFile(
+      filePath: filePath,
+      mimeType: 'video/mp4',
+      subject: subject,
+      caption: caption,
+      anchorPosition: anchorPosition,
+    );
+  }
+
+  /// دمج بطاقة الآية (PNG) مع تلاوتها (MP3) في فيديو MP4 أصلي ومشاركته عبر النظام
+  static Future<bool> shareVideo({
+    required Uint8List imageBytes,
+    required Uint8List audioBytes,
+    required String fileName,
+    int bgColor = 0xFF05221B,
+    List<double>? progressRect,
+    String? subject,
+    String? caption,
+    Offset? anchorPosition,
+  }) async {
+    if (imageBytes.isEmpty || audioBytes.isEmpty) return false;
+    return impl.platformShareVideo(
+      imageBytes: imageBytes,
+      audioBytes: audioBytes,
+      fileName: fileName,
+      bgColor: bgColor,
+      progressRect: progressRect,
+      subject: subject,
+      caption: caption,
+      anchorPosition: anchorPosition,
+    );
   }
 }

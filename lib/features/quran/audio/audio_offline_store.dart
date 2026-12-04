@@ -16,6 +16,12 @@ abstract class AudioOfflineStore {
 
   Future<bool> hasAyah(String reciterId, int surahNumber, int ayahNumber);
 
+  Future<Uint8List?> readAyahBytes(
+    String reciterId,
+    int surahNumber,
+    int ayahNumber,
+  );
+
   Future<void> saveAyahBytes(
     String reciterId,
     int surahNumber,
@@ -64,6 +70,16 @@ class InMemoryAudioOfflineStore implements AudioOfflineStore {
     int ayahNumber,
   ) async {
     return _data[reciterId]?[surahNumber]?.containsKey(ayahNumber) ?? false;
+  }
+
+  @override
+  Future<Uint8List?> readAyahBytes(
+    String reciterId,
+    int surahNumber,
+    int ayahNumber,
+  ) async {
+    final bytes = _data[reciterId]?[surahNumber]?[ayahNumber];
+    return bytes == null ? null : Uint8List.fromList(bytes);
   }
 
   @override

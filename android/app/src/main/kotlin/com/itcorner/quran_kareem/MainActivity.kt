@@ -75,6 +75,161 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
 
+                "composeVideo" -> {
+                    val pngBytes = call.argument<ByteArray>("imageBytes")
+                    val mp3Bytes = call.argument<ByteArray>("audioBytes")
+                    val fileName = call.argument<String>("fileName")?.trim().takeUnless { it.isNullOrEmpty() }
+                        ?: "ayah_share.mp4"
+                    val bgColorNum = call.argument<Number>("bgColor")
+                    val bgColorInt = bgColorNum?.toInt() ?: 0xFF05221B.toInt()
+                    val progressRectList = call.argument<List<Number>>("progressRect")
+                    val progressRectNorm = if (progressRectList != null && progressRectList.size == 4) {
+                        FloatArray(4) { i -> progressRectList[i].toFloat() }
+                    } else {
+                        null
+                    }
+                    if (pngBytes == null || pngBytes.isEmpty() || mp3Bytes == null || mp3Bytes.isEmpty()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val dir = File(cacheDir, "shared_images").apply { mkdirs() }
+                            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                            val outFile = File(dir, safeName)
+                            AyahVideoComposer.compose(
+                                pngBytes = pngBytes,
+                                mp3Bytes = mp3Bytes,
+                                cacheDir = cacheDir,
+                                outputFile = outFile,
+                                bgColorInt = bgColorInt,
+                                progressRectNorm = progressRectNorm
+                            )
+                            runOnUiThread {
+                                result.success(
+                                    mapOf(
+                                        "path" to outFile.absolutePath,
+                                        "sizeBytes" to outFile.length()
+                                    )
+                                )
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                result.error("COMPOSE_VIDEO_ERROR", e.localizedMessage, null)
+                            }
+                        }
+                    }.start()
+                }
+
+                "shareFile" -> {
+                    val path = call.argument<String>("path")?.trim()
+                    val mimeType = call.argument<String>("mimeType")?.trim().takeUnless { it.isNullOrEmpty() }
+                        ?: "video/mp4"
+                    val subject = call.argument<String>("subject")?.trim()
+                    val caption = call.argument<String>("text")?.trim()
+                    if (path.isNullOrEmpty()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    val file = File(path)
+                    if (!file.exists()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    try {
+                        val uri = FileProvider.getUriForFile(
+                            this,
+                            "${packageName}.fileprovider",
+                            file
+                        )
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = mimeType
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            if (!caption.isNullOrEmpty()) {
+                                putExtra(Intent.EXTRA_TEXT, caption)
+                            }
+                            if (!subject.isNullOrEmpty()) {
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                            }
+                            clipData = ClipData.newRawUri(null, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        val chooser = Intent.createChooser(
+                            sendIntent,
+                            subject ?: "مشاركة الفيديو"
+                        )
+                        startActivity(chooser)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("SHARE_FILE_ERROR", e.localizedMessage, null)
+                    }
+                }
+
+                "shareVideo" -> {
+                    val pngBytes = call.argument<ByteArray>("imageBytes")
+                    val mp3Bytes = call.argument<ByteArray>("audioBytes")
+                    val fileName = call.argument<String>("fileName")?.trim().takeUnless { it.isNullOrEmpty() }
+                        ?: "ayah_share.mp4"
+                    val bgColorNum = call.argument<Number>("bgColor")
+                    val bgColorInt = bgColorNum?.toInt() ?: 0xFF05221B.toInt()
+                    val progressRectList = call.argument<List<Number>>("progressRect")
+                    val progressRectNorm = if (progressRectList != null && progressRectList.size == 4) {
+                        FloatArray(4) { i -> progressRectList[i].toFloat() }
+                    } else {
+                        null
+                    }
+                    val subject = call.argument<String>("subject")?.trim()
+                    val caption = call.argument<String>("text")?.trim()
+                    if (pngBytes == null || pngBytes.isEmpty() || mp3Bytes == null || mp3Bytes.isEmpty()) {
+                        result.success(false)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        try {
+                            val dir = File(cacheDir, "shared_images").apply { mkdirs() }
+                            val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                            val outFile = File(dir, safeName)
+                            AyahVideoComposer.compose(
+                                pngBytes = pngBytes,
+                                mp3Bytes = mp3Bytes,
+                                cacheDir = cacheDir,
+                                outputFile = outFile,
+                                bgColorInt = bgColorInt,
+                                progressRectNorm = progressRectNorm
+                            )
+                            val uri = FileProvider.getUriForFile(
+                                this,
+                                "${packageName}.fileprovider",
+                                outFile
+                            )
+                            runOnUiThread {
+                                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "video/mp4"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    if (!caption.isNullOrEmpty()) {
+                                        putExtra(Intent.EXTRA_TEXT, caption)
+                                    }
+                                    if (!subject.isNullOrEmpty()) {
+                                        putExtra(Intent.EXTRA_SUBJECT, subject)
+                                    }
+                                    clipData = ClipData.newRawUri(null, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                val chooser = Intent.createChooser(
+                                    sendIntent,
+                                    subject ?: "مشاركة الآية كفيديو"
+                                )
+                                startActivity(chooser)
+                                result.success(true)
+                            }
+                        } catch (e: Exception) {
+                            runOnUiThread {
+                                result.error("SHARE_VIDEO_ERROR", e.localizedMessage, null)
+                            }
+                        }
+                    }.start()
+                }
+
                 else -> result.notImplemented()
             }
         }

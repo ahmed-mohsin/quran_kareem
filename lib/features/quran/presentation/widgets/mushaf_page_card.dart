@@ -400,7 +400,6 @@ class _PageSectionBlock extends StatelessWidget {
           _SurahOrnamentBanner(
             surahName: section.surahName,
             scale: scale,
-            quranFont: quranFont,
           ),
           SizedBox(height: 6 * scale),
         ],
@@ -499,19 +498,17 @@ class _SurahOrnamentBanner extends StatelessWidget {
   const _SurahOrnamentBanner({
     required this.surahName,
     required this.scale,
-    required this.quranFont,
   });
 
   final String surahName;
   final double scale;
-  final QuranFontFamily quranFont;
 
   @override
   Widget build(BuildContext context) {
     final mushafColors = MushafThemeColors.of(context);
     return Container(
       padding: EdgeInsets.symmetric(
-        vertical: (5 * scale).clamp(3.0, 10.0),
+        vertical: (6 * scale).clamp(4.0, 10.0),
         horizontal: 14,
       ),
       decoration: BoxDecoration(
@@ -521,27 +518,33 @@ class _SurahOrnamentBanner extends StatelessWidget {
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Icon(
             Icons.brightness_low_rounded,
             size: (15 * scale).clamp(11.0, 19.0),
             color: mushafColors.ornamentGold,
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Flexible(
             child: Text(
               surahName,
               overflow: TextOverflow.ellipsis,
+              textHeightBehavior: const TextHeightBehavior(
+                applyHeightToFirstAscent: false,
+                applyHeightToLastDescent: false,
+              ),
               style: TextStyle(
                 color: mushafColors.ornamentPrimary,
-                fontFamily: quranFont.fontFamily,
-                fontSize: (16 * scale).clamp(12.0, 21.0),
+                fontFamily: 'NotoNaskhArabic',
+                fontSize: (16.5 * scale).clamp(12.5, 21.5),
                 fontWeight: FontWeight.w400,
-                fontFamilyFallback: AppTheme.quranFontFallback,
+                height: 1.28,
+                fontFamilyFallback: AppTheme.uiFontFallback,
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 10),
           Icon(
             Icons.brightness_low_rounded,
             size: (15 * scale).clamp(11.0, 19.0),

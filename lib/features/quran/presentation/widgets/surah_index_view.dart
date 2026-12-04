@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../../core/responsive/responsive_scope.dart';
 import '../../../../core/theme/app_colors_extension.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/theme/font_scale_controller.dart';
 import '../../../../core/theme/mushaf_theme_colors.dart';
 import '../../data/quran_repository.dart';
 import '../../data/sample_mushaf_pages.dart';
@@ -580,16 +579,19 @@ class _SurahTileCard extends StatelessWidget {
                           child: Text(
                             surah.fullNameAr,
                             overflow: TextOverflow.ellipsis,
+                            textHeightBehavior: const TextHeightBehavior(
+                              applyHeightToFirstAscent: false,
+                              applyHeightToLastDescent: false,
+                            ),
                             style: TextStyle(
-                              fontFamily: FontScaleScope.of(
-                                context,
-                              ).quranFont.fontFamily,
+                              fontFamily: 'NotoNaskhArabic',
                               color: isActive
                                   ? customColors.navActive
                                   : customColors.textPrimary,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 16.5,
-                              fontFamilyFallback: AppTheme.quranFontFallback,
+                              fontWeight: FontWeight.w400,
+                              fontSize: 17.5,
+                              height: 1.3,
+                              fontFamilyFallback: AppTheme.uiFontFallback,
                             ),
                           ),
                         ),

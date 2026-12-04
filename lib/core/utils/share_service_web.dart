@@ -3,6 +3,8 @@ import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
+import 'share_service.dart';
+
 /// مشاركة النص على المتصفح عبر Web Share API (`navigator.share`) عند دعمها
 Future<bool> platformShareText(
   String text, {
@@ -96,4 +98,40 @@ Future<bool> platformShareImage(
   } catch (_) {
     return false;
   }
+}
+
+/// دمج MP4 غير مدعوم أصلياً في المتصفح دون FFmpeg
+Future<ComposedVideoResult?> platformComposeVideo({
+  required Uint8List imageBytes,
+  required Uint8List audioBytes,
+  required String fileName,
+  int bgColor = 0xFF05221B,
+  List<double>? progressRect,
+}) async {
+  return null;
+}
+
+/// مشاركة ملف محلي غير مدعومة في المتصفح
+Future<bool> platformShareFile({
+  required String filePath,
+  required String mimeType,
+  String? subject,
+  String? caption,
+  Offset? anchorPosition,
+}) async {
+  return false;
+}
+
+/// دمج MP4 غير مدعوم أصلياً في المتصفح دون FFmpeg، فنُرجع false للعودة لبديل مشاركة الصورة
+Future<bool> platformShareVideo({
+  required Uint8List imageBytes,
+  required Uint8List audioBytes,
+  required String fileName,
+  int bgColor = 0xFF05221B,
+  List<double>? progressRect,
+  String? subject,
+  String? caption,
+  Offset? anchorPosition,
+}) async {
+  return false;
 }

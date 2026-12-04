@@ -75,6 +75,22 @@ class _IoAudioOfflineStore implements AudioOfflineStore {
   }
 
   @override
+  Future<Uint8List?> readAyahBytes(
+    String reciterId,
+    int surahNumber,
+    int ayahNumber,
+  ) async {
+    try {
+      final file = await _ayahFile(reciterId, surahNumber, ayahNumber);
+      if (await file.exists()) {
+        final bytes = await file.readAsBytes();
+        if (bytes.isNotEmpty) return bytes;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
   Future<void> saveAyahBytes(
     String reciterId,
     int surahNumber,
