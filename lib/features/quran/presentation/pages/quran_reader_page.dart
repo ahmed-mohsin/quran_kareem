@@ -25,6 +25,7 @@ import '../widgets/ayah_share_image_sheet.dart';
 import '../widgets/mushaf_page_card.dart';
 import '../widgets/quran_audio_mini_player.dart';
 import '../widgets/quran_audio_sheets.dart';
+import '../widgets/quran_playlist_sheet.dart';
 import '../widgets/quran_search_view.dart';
 import '../widgets/surah_index_view.dart';
 
@@ -519,6 +520,9 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                             .highlightedAyahKey,
                                         playingAyahKey:
                                             audioController.activeAyahKey,
+                                        playingBasmalahSurahNumber:
+                                            audioController
+                                                .playingBasmalahSurahNumber,
                                         bookmarkedAyahKeys: widget
                                             .readerController
                                             .bookmarkedAyahKeys,
@@ -585,10 +589,47 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 onPlayAyah: () {
                                   final target = selectedAyah;
                                   _clearSelectedAyah();
+                                  final activeSurah =
+                                      audioController.currentAyah?.surahNumber;
+                                  if (audioController.hasActiveSession &&
+                                      activeSurah != null &&
+                                      activeSurah != target.surahNumber) {
+                                    unawaited(
+                                      showAyahPlayChoiceSheet(
+                                        context,
+                                        surahNumber: target.surahNumber,
+                                        surahName: target.surahName,
+                                        ayahNumber: target.ayah.number,
+                                        onPlayedNow: () {
+                                          if (!mounted) return;
+                                          _showStatusHud(
+                                            'جاري تلاوة ${target.surahName} • آية ${toArabicDigits(target.ayah.number)}',
+                                            icon: Icons.play_arrow_rounded,
+                                          );
+                                        },
+                                        onAddedToPlaylist: () {
+                                          if (!mounted) return;
+                                          _showStatusHud(
+                                            'تمت إضافة ${target.surahName} إلى قائمة التشغيل',
+                                            icon: Icons.playlist_add_check_rounded,
+                                          );
+                                        },
+                                        onOpenPlaylist: () =>
+                                            showAudioPlaylistSheet(
+                                              context,
+                                              currentSurahNumber:
+                                                  target.surahNumber,
+                                            ),
+                                      ),
+                                    );
+                                    return;
+                                  }
                                   unawaited(
                                     audioController.playAyah(
                                       surahNumber: target.surahNumber,
                                       ayahNumber: target.ayah.number,
+                                      exitPlaylist:
+                                          !audioController.isPlaylistMode,
                                     ),
                                   );
                                   _showStatusHud(
@@ -775,6 +816,26 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                               _clearSelectedAyah();
                               unawaited(_playCurrentView(currentPage));
                             },
+                            onEnqueueCurrentView: () {
+                              _clearSelectedAyah();
+                              final targetSurah =
+                                  widget
+                                      .readerController
+                                      .preferredPlaySurahNumber ??
+                                  currentPageData.primarySurahNumber;
+                              final surahMeta = SurahIndexData
+                                  .allSurahs[(targetSurah - 1).clamp(0, 113)];
+                              audioController.addSurahToPlaylist(targetSurah);
+                              _showStatusHud(
+                                'تمت إضافة ${surahMeta.fullNameAr} إلى قائمة التشغيل',
+                                icon: Icons.playlist_add_check_rounded,
+                              );
+                            },
+                            onOpenPlaylistSheet: () => showAudioPlaylistSheet(
+                              context,
+                              currentSurahNumber:
+                                  currentPageData.primarySurahNumber,
+                            ),
                             onJumpToPlayingPage: playingAyah != null
                                 ? () {
                                     _clearSelectedAyah();
@@ -896,6 +957,14 @@ class _QuranReaderPageState extends State<QuranReaderPage> {
                                 currentSurahNumber:
                                     currentPageData.primarySurahNumber,
                                 currentPage: currentPage,
+                              );
+                            },
+                            onOpenPlaylistSheet: () {
+                              _clearSelectedAyah();
+                              showAudioPlaylistSheet(
+                                context,
+                                currentSurahNumber:
+                                    currentPageData.primarySurahNumber,
                               );
                             },
                             onShareCurrent: () {
@@ -1124,6 +1193,7 @@ class _ReaderBottomControls extends StatelessWidget {
     required this.onOpenRepeatSheet,
     required this.onOpenSleepTimerSheet,
     required this.onOpenAudioDownloadsSheet,
+    required this.onOpenPlaylistSheet,
     required this.onShareCurrent,
     required this.isAudioPlaying,
     required this.isPlayingOnOtherPage,
@@ -1150,6 +1220,7 @@ class _ReaderBottomControls extends StatelessWidget {
   final VoidCallback onOpenRepeatSheet;
   final VoidCallback onOpenSleepTimerSheet;
   final VoidCallback onOpenAudioDownloadsSheet;
+  final VoidCallback onOpenPlaylistSheet;
   final VoidCallback onShareCurrent;
   final bool isAudioPlaying;
   final bool isPlayingOnOtherPage;
@@ -1208,6 +1279,11 @@ class _ReaderBottomControls extends StatelessWidget {
             icon: Icons.record_voice_over_rounded,
             tooltip: 'القارئ والسرعة',
             onTap: onOpenReciterPicker,
+          ),
+          SubActionIconItem(
+            icon: Icons.queue_music_rounded,
+            tooltip: 'قائمة التشغيل',
+            onTap: onOpenPlaylistSheet,
           ),
           SubActionIconItem(
             icon: Icons.repeat_rounded,

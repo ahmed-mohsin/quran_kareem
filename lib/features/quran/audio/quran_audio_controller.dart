@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -28,7 +29,12 @@ class QuranAudioController extends ChangeNotifier {
   double _playbackSpeed = 1.0;
   bool _autoFlipPage = true;
 
+  /// جميع سور القرآن تبدأ بالبسملة ما عدا الفاتحة (البسملة هي الآية ١) وسورة التوبة (رقم ٩)
+  static bool surahRequiresBasmalah(int surahNumber) =>
+      surahNumber > 1 && surahNumber != 9;
+
   AyahSearchResult? _currentAyah;
+  bool _isPlayingBasmalah = false;
   bool _isPlaying = false;
   bool _isLoading = false;
   bool _isPausedBetweenAyahs = false;
@@ -40,6 +46,12 @@ class QuranAudioController extends ChangeNotifier {
   HifzRepeatConfig _repeatConfig = const HifzRepeatConfig.off();
   int _currentAyahIteration = 1;
   int _currentRangeIteration = 1;
+
+  final List<QuranPlaylistItem> _playlist = <QuranPlaylistItem>[];
+  int? _activePlaylistIndex;
+  int _currentPlaylistItemIteration = 1;
+  bool _loopPlaylist = false;
+  int _playlistIdSeq = 0;
 
   SleepTimerState _sleepTimer = const SleepTimerState.off();
   Timer? _sleepTimerTicker;
@@ -53,6 +65,9 @@ class QuranAudioController extends ChangeNotifier {
   bool get autoFlipPage => _autoFlipPage;
 
   AyahSearchResult? get currentAyah => _currentAyah;
+  bool get isPlayingBasmalah => _isPlayingBasmalah;
+  int? get playingBasmalahSurahNumber =>
+      _isPlayingBasmalah ? _currentAyah?.surahNumber : null;
   String? get activeAyahKey => _currentAyah == null
       ? null
       : '${_currentAyah!.surahNumber}:${_currentAyah!.ayah.number}';
@@ -71,6 +86,34 @@ class QuranAudioController extends ChangeNotifier {
   int get currentAyahIteration => _currentAyahIteration;
   int get currentRangeIteration => _currentRangeIteration;
 
+  List<QuranPlaylistItem> get playlist =>
+      List<QuranPlaylistItem>.unmodifiable(_playlist);
+  int? get activePlaylistIndex => _activePlaylistIndex;
+  bool get isPlaylistMode =>
+      _activePlaylistIndex != null &&
+      _activePlaylistIndex! >= 0 &&
+      _activePlaylistIndex! < _playlist.length;
+  QuranPlaylistItem? get activePlaylistItem =>
+      isPlaylistMode ? _playlist[_activePlaylistIndex!] : null;
+  int get currentPlaylistItemIteration => _currentPlaylistItemIteration;
+  bool get loopPlaylist => _loopPlaylist;
+
+  QuranReciter get activeReciter {
+    final overrideId = activePlaylistItem?.reciterId;
+    if (overrideId != null && overrideId.isNotEmpty) {
+      return QuranReciters.byId(overrideId);
+    }
+    return _reciter;
+  }
+
+  QuranReciter reciterForPlaylistItem(QuranPlaylistItem item) {
+    final overrideId = item.reciterId;
+    if (overrideId != null && overrideId.isNotEmpty) {
+      return QuranReciters.byId(overrideId);
+    }
+    return _reciter;
+  }
+
   SleepTimerState get sleepTimer => _sleepTimer;
 
   void syncFromStorage() {
@@ -78,6 +121,226 @@ class QuranAudioController extends ChangeNotifier {
     _reciter = QuranReciters.byId(storage.audioReciterId);
     _playbackSpeed = storage.audioPlaybackSpeed;
     _autoFlipPage = storage.audioAutoFlipPage;
+    _loopPlaylist = storage.audioPlaylistLoop;
+    _playlist.clear();
+    final rawPlaylist = storage.audioPlaylistJson;
+    if (rawPlaylist != null && rawPlaylist.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawPlaylist);
+        if (decoded is List) {
+          for (final entry in decoded) {
+            if (entry is Map) {
+              final item = QuranPlaylistItem.fromJson(
+                Map<String, dynamic>.from(entry),
+              );
+              if (item != null) {
+                _playlist.add(item);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  void _persistPlaylist() {
+    if (_playlist.isEmpty) {
+      unawaited(UserSettingsStorage.instance.setAudioPlaylistJson(null));
+      return;
+    }
+    final encoded = jsonEncode(
+      _playlist.map((item) => item.toJson()).toList(growable: false),
+    );
+    unawaited(UserSettingsStorage.instance.setAudioPlaylistJson(encoded));
+  }
+
+  String _nextPlaylistId() =>
+      'pl_${DateTime.now().microsecondsSinceEpoch}_${++_playlistIdSeq}';
+
+  void addSurahToPlaylist(
+    int surahNumber, {
+    int repeatCount = 1,
+    String? reciterId,
+    bool seedCurrentIfActive = true,
+  }) {
+    if (surahNumber < 1 || surahNumber > 114) return;
+    final clampedRepeat = repeatCount.clamp(1, 99);
+    final normalizedReciterId =
+        (reciterId == null || reciterId.trim().isEmpty)
+        ? null
+        : reciterId.trim();
+    final newItem = QuranPlaylistItem(
+      id: _nextPlaylistId(),
+      surahNumber: surahNumber,
+      repeatCount: clampedRepeat,
+      reciterId: normalizedReciterId,
+    );
+
+    if (seedCurrentIfActive && _currentAyah != null && !isPlaylistMode) {
+      final currentItem = QuranPlaylistItem(
+        id: _nextPlaylistId(),
+        surahNumber: _currentAyah!.surahNumber,
+        repeatCount: 1,
+        reciterId: null,
+      );
+      _playlist.insert(0, currentItem);
+      _playlist.insert(1, newItem);
+      _activePlaylistIndex = 0;
+      _currentPlaylistItemIteration = 1;
+    } else {
+      _playlist.add(newItem);
+    }
+
+    _persistPlaylist();
+    notifyListeners();
+  }
+
+  Future<void> playPlaylist({int startIndex = 0}) async {
+    if (_playlist.isEmpty) return;
+    if (!QuranRepository.instance.isLoaded) {
+      await QuranRepository.instance.ensureLoaded();
+    }
+    final idx = startIndex.clamp(0, _playlist.length - 1);
+    final item = _playlist[idx];
+    final target = QuranRepository.instance.getAyah(item.surahNumber, 1);
+    if (target == null) return;
+
+    _activePlaylistIndex = idx;
+    _currentPlaylistItemIteration = 1;
+    _currentAyahIteration = 1;
+    _currentRangeIteration = 1;
+
+    await _loadAndPlayTarget(
+      target,
+      playBasmalah: _shouldPlayBasmalahBefore(target, allowBasmalah: true),
+    );
+  }
+
+  Future<void> playPlaylistItemAt(int index) => playPlaylist(startIndex: index);
+
+  Future<void> nextPlaylistItem() async {
+    if (!isPlaylistMode) return;
+    final nextIdx = _activePlaylistIndex! + 1;
+    if (nextIdx < _playlist.length) {
+      await playPlaylist(startIndex: nextIdx);
+    } else if (_loopPlaylist && _playlist.isNotEmpty) {
+      await playPlaylist(startIndex: 0);
+    }
+  }
+
+  Future<void> previousPlaylistItem() async {
+    if (!isPlaylistMode) return;
+    final prevIdx = _activePlaylistIndex! - 1;
+    if (prevIdx >= 0) {
+      await playPlaylist(startIndex: prevIdx);
+    }
+  }
+
+  void updatePlaylistItemRepeatCount(int index, int repeatCount) {
+    if (index < 0 || index >= _playlist.length) return;
+    final clamped = repeatCount.clamp(1, 99);
+    _playlist[index] = _playlist[index].copyWith(repeatCount: clamped);
+    if (index == _activePlaylistIndex &&
+        _currentPlaylistItemIteration > clamped) {
+      _currentPlaylistItemIteration = clamped;
+    }
+    _persistPlaylist();
+    notifyListeners();
+  }
+
+  Future<void> updatePlaylistItemReciter(int index, String? reciterId) async {
+    if (index < 0 || index >= _playlist.length) return;
+    final normalized = (reciterId == null || reciterId.trim().isEmpty)
+        ? null
+        : reciterId.trim();
+    final item = _playlist[index];
+    _playlist[index] = normalized == null
+        ? item.copyWith(clearReciter: true)
+        : item.copyWith(reciterId: normalized);
+    final resolved = reciterForPlaylistItem(_playlist[index]);
+    unawaited(AudioOfflineManager.instance.refreshReciterIndex(resolved.id));
+    _persistPlaylist();
+    notifyListeners();
+
+    if (index == _activePlaylistIndex && _currentAyah != null) {
+      final shouldResume = _isPlaying || _isPausedBetweenAyahs;
+      await _loadAndPlayTarget(
+        _currentAyah!,
+        autoPlay: shouldResume,
+        playBasmalah: _isPlayingBasmalah,
+      );
+    }
+  }
+
+  Future<void> removePlaylistItemAt(int index) async {
+    if (index < 0 || index >= _playlist.length) return;
+    _playlist.removeAt(index);
+
+    if (_activePlaylistIndex != null) {
+      if (index < _activePlaylistIndex!) {
+        _activePlaylistIndex = _activePlaylistIndex! - 1;
+      } else if (index == _activePlaylistIndex!) {
+        if (_playlist.isEmpty) {
+          _activePlaylistIndex = null;
+          _currentPlaylistItemIteration = 1;
+        } else {
+          final nextIdx = index.clamp(0, _playlist.length - 1);
+          _persistPlaylist();
+          notifyListeners();
+          if (_isPlaying || _isPausedBetweenAyahs) {
+            await playPlaylist(startIndex: nextIdx);
+            return;
+          } else {
+            _activePlaylistIndex = null;
+            _currentPlaylistItemIteration = 1;
+          }
+        }
+      }
+    }
+
+    _persistPlaylist();
+    notifyListeners();
+  }
+
+  void reorderPlaylistItem(int oldIndex, int newIndex) {
+    if (oldIndex < 0 || oldIndex >= _playlist.length) return;
+    var targetIndex = newIndex;
+    if (targetIndex > oldIndex) targetIndex--;
+    if (targetIndex < 0 || targetIndex >= _playlist.length) return;
+    if (targetIndex == oldIndex) return;
+
+    final moved = _playlist.removeAt(oldIndex);
+    _playlist.insert(targetIndex, moved);
+
+    if (_activePlaylistIndex != null) {
+      final active = _activePlaylistIndex!;
+      if (active == oldIndex) {
+        _activePlaylistIndex = targetIndex;
+      } else if (oldIndex < active && targetIndex >= active) {
+        _activePlaylistIndex = active - 1;
+      } else if (oldIndex > active && targetIndex <= active) {
+        _activePlaylistIndex = active + 1;
+      }
+    }
+
+    _persistPlaylist();
+    notifyListeners();
+  }
+
+  void setLoopPlaylist(bool enabled) {
+    if (_loopPlaylist == enabled) return;
+    _loopPlaylist = enabled;
+    unawaited(UserSettingsStorage.instance.setAudioPlaylistLoop(enabled));
+    notifyListeners();
+  }
+
+  void clearPlaylist() {
+    if (_playlist.isEmpty && _activePlaylistIndex == null) return;
+    _playlist.clear();
+    _activePlaylistIndex = null;
+    _currentPlaylistItemIteration = 1;
+    _persistPlaylist();
+    notifyListeners();
   }
 
   Future<void> _ensureEngineInitialized() async {
@@ -151,10 +414,21 @@ class QuranAudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _shouldPlayBasmalahBefore(
+    AyahSearchResult target, {
+    required bool allowBasmalah,
+  }) {
+    return allowBasmalah &&
+        target.ayah.number == 1 &&
+        surahRequiresBasmalah(target.surahNumber);
+  }
+
   Future<void> playAyah({
     required int surahNumber,
     required int ayahNumber,
     bool resetRepeatCounters = true,
+    bool includeBasmalah = true,
+    bool exitPlaylist = true,
   }) async {
     if (!QuranRepository.instance.isLoaded) {
       await QuranRepository.instance.ensureLoaded();
@@ -162,12 +436,23 @@ class QuranAudioController extends ChangeNotifier {
     final target = QuranRepository.instance.getAyah(surahNumber, ayahNumber);
     if (target == null) return;
 
+    if (exitPlaylist) {
+      _activePlaylistIndex = null;
+      _currentPlaylistItemIteration = 1;
+    }
+
     if (resetRepeatCounters) {
       _currentAyahIteration = 1;
       _currentRangeIteration = 1;
     }
 
-    await _loadAndPlayTarget(target);
+    await _loadAndPlayTarget(
+      target,
+      playBasmalah: _shouldPlayBasmalahBefore(
+        target,
+        allowBasmalah: includeBasmalah,
+      ),
+    );
   }
 
   Future<void> playPage(int pageNumber) async {
@@ -213,7 +498,10 @@ class QuranAudioController extends ChangeNotifier {
   Future<void> resume() async {
     if (_currentAyah == null) return;
     if (_errorMessage != null) {
-      await _loadAndPlayTarget(_currentAyah!);
+      await _loadAndPlayTarget(
+        _currentAyah!,
+        playBasmalah: _isPlayingBasmalah,
+      );
       return;
     }
     _isPausedBetweenAyahs = false;
@@ -227,6 +515,7 @@ class QuranAudioController extends ChangeNotifier {
     _cancelPauseGapTimer();
     _cancelSleepTimerInternal();
     _currentAyah = null;
+    _isPlayingBasmalah = false;
     _isPlaying = false;
     _isLoading = false;
     _isPausedBetweenAyahs = false;
@@ -235,6 +524,8 @@ class QuranAudioController extends ChangeNotifier {
     _duration = Duration.zero;
     _currentAyahIteration = 1;
     _currentRangeIteration = 1;
+    _activePlaylistIndex = null;
+    _currentPlaylistItemIteration = 1;
     notifyListeners();
     await _engine.stop();
   }
@@ -244,18 +535,78 @@ class QuranAudioController extends ChangeNotifier {
     if (current == null) return;
     _currentAyahIteration = 1;
 
+    if (_isPlayingBasmalah) {
+      await _loadAndPlayTarget(current, playBasmalah: false);
+      return;
+    }
+
+    if (isPlaylistMode) {
+      final rawNext = QuranRepository.instance.getAdjacentAyah(
+        surahNumber: current.surahNumber,
+        ayahNumber: current.ayah.number,
+        delta: 1,
+      );
+      if (rawNext != null && rawNext.surahNumber == current.surahNumber) {
+        await _loadAndPlayTarget(rawNext, playBasmalah: false);
+        return;
+      }
+      final item = activePlaylistItem!;
+      if (_currentPlaylistItemIteration < item.repeatCount) {
+        _currentPlaylistItemIteration++;
+        final first = QuranRepository.instance.getAyah(item.surahNumber, 1);
+        if (first != null) {
+          await _loadAndPlayTarget(
+            first,
+            playBasmalah: _shouldPlayBasmalahBefore(first, allowBasmalah: true),
+          );
+          return;
+        }
+      }
+      if (_activePlaylistIndex! + 1 < _playlist.length) {
+        await playPlaylist(startIndex: _activePlaylistIndex! + 1);
+        return;
+      }
+      if (_loopPlaylist && _playlist.isNotEmpty) {
+        await playPlaylist(startIndex: 0);
+        return;
+      }
+      await stop();
+      return;
+    }
+
     final next = _resolveNextAyah(current, ignoreRepeatLoop: false);
     if (next == null) {
       await stop();
       return;
     }
-    await _loadAndPlayTarget(next);
+    await _loadAndPlayTarget(
+      next,
+      playBasmalah: _shouldPlayBasmalahBefore(next, allowBasmalah: true),
+    );
   }
 
   Future<void> previousAyah() async {
     final current = _currentAyah;
     if (current == null) return;
     _currentAyahIteration = 1;
+
+    if (isPlaylistMode) {
+      if (current.ayah.number > 1) {
+        final prev = QuranRepository.instance.getAdjacentAyah(
+          surahNumber: current.surahNumber,
+          ayahNumber: current.ayah.number,
+          delta: -1,
+        );
+        if (prev != null) {
+          await _loadAndPlayTarget(prev, playBasmalah: false);
+        }
+        return;
+      }
+      if (_activePlaylistIndex! > 0) {
+        await playPlaylist(startIndex: _activePlaylistIndex! - 1);
+      }
+      return;
+    }
 
     final prev = QuranRepository.instance.getAdjacentAyah(
       surahNumber: current.surahNumber,
@@ -274,7 +625,7 @@ class QuranAudioController extends ChangeNotifier {
         return;
       }
     }
-    await _loadAndPlayTarget(prev);
+    await _loadAndPlayTarget(prev, playBasmalah: false);
   }
 
   Future<void> seek(Duration position) async {
@@ -291,9 +642,15 @@ class QuranAudioController extends ChangeNotifier {
     notifyListeners();
 
     final current = _currentAyah;
-    if (current != null) {
+    final hasPerSurahOverride =
+        isPlaylistMode && activePlaylistItem?.reciterId != null;
+    if (current != null && !hasPerSurahOverride) {
       final shouldResume = _isPlaying || _isPausedBetweenAyahs;
-      await _loadAndPlayTarget(current, autoPlay: shouldResume);
+      await _loadAndPlayTarget(
+        current,
+        autoPlay: shouldResume,
+        playBasmalah: _isPlayingBasmalah,
+      );
     }
   }
 
@@ -427,11 +784,13 @@ class QuranAudioController extends ChangeNotifier {
   Future<void> _loadAndPlayTarget(
     AyahSearchResult target, {
     bool autoPlay = true,
+    bool playBasmalah = false,
   }) async {
     _cancelPauseGapTimer();
     final token = ++_playToken;
     _completedTokenHandled = null;
     _currentAyah = target;
+    _isPlayingBasmalah = playBasmalah;
     _isPausedBetweenAyahs = false;
     _errorMessage = null;
     _position = Duration.zero;
@@ -443,24 +802,39 @@ class QuranAudioController extends ChangeNotifier {
     await _ensureEngineInitialized();
     if (token != _playToken) return;
 
-    final url = _reciter.ayahUrl(target.surahNumber, target.ayah.number);
-    final localPath = await AudioOfflineManager.instance.getLocalFilePath(
-      _reciter.id,
-      target.surahNumber,
-      target.ayah.number,
-    );
+    final effectiveReciter = activeReciter;
+    final url = playBasmalah
+        ? effectiveReciter.basmalahUrl
+        : effectiveReciter.ayahUrl(target.surahNumber, target.ayah.number);
+    final localPath = playBasmalah
+        ? await AudioOfflineManager.instance.getLocalFilePath(
+            effectiveReciter.id,
+            1,
+            1,
+          )
+        : await AudioOfflineManager.instance.getLocalFilePath(
+            effectiveReciter.id,
+            target.surahNumber,
+            target.ayah.number,
+          );
     if (token != _playToken) return;
 
     try {
       await _engine.setSource(
         url: url,
         localFilePath: localPath,
-        metadata: QuranAudioMediaMetadata.forAyah(
-          reciter: _reciter,
-          surahNumber: target.surahNumber,
-          surahName: target.surahName,
-          ayahNumber: target.ayah.number,
-        ),
+        metadata: playBasmalah
+            ? QuranAudioMediaMetadata.forBasmalah(
+                reciter: effectiveReciter,
+                surahNumber: target.surahNumber,
+                surahName: target.surahName,
+              )
+            : QuranAudioMediaMetadata.forAyah(
+                reciter: effectiveReciter,
+                surahNumber: target.surahNumber,
+                surahName: target.surahName,
+                ayahNumber: target.ayah.number,
+              ),
       );
       if (token != _playToken) return;
       await _engine.setSpeed(_playbackSpeed);
@@ -476,27 +850,114 @@ class QuranAudioController extends ChangeNotifier {
       }
 
       // تخزين الآية الحالية أو التالية في الخلفية لتسريع التكرار والاستماع أوفلاين
-      if (localPath == null) {
+      if (playBasmalah) {
+        if (localPath == null) {
+          unawaited(
+            AudioOfflineManager.instance.cacheAyahInBackground(
+              effectiveReciter,
+              1,
+              1,
+            ),
+          );
+        }
         unawaited(
           AudioOfflineManager.instance.cacheAyahInBackground(
-            _reciter,
+            effectiveReciter,
             target.surahNumber,
             target.ayah.number,
           ),
         );
-      }
-      final upcoming = _resolveNextAyah(target, ignoreRepeatLoop: true);
-      if (upcoming != null) {
-        unawaited(
-          AudioOfflineManager.instance.cacheAyahInBackground(
-            _reciter,
-            upcoming.surahNumber,
-            upcoming.ayah.number,
-          ),
+      } else {
+        if (localPath == null) {
+          unawaited(
+            AudioOfflineManager.instance.cacheAyahInBackground(
+              effectiveReciter,
+              target.surahNumber,
+              target.ayah.number,
+            ),
+          );
+        }
+        final rawNext = QuranRepository.instance.getAdjacentAyah(
+          surahNumber: target.surahNumber,
+          ayahNumber: target.ayah.number,
+          delta: 1,
         );
+        if (isPlaylistMode &&
+            (rawNext == null || rawNext.surahNumber != target.surahNumber)) {
+          final item = activePlaylistItem!;
+          int? nextSurahNumber;
+          QuranReciter? nextReciter;
+          if (_currentPlaylistItemIteration < item.repeatCount) {
+            nextSurahNumber = item.surahNumber;
+            nextReciter = effectiveReciter;
+          } else if (_activePlaylistIndex! + 1 < _playlist.length) {
+            final nextItem = _playlist[_activePlaylistIndex! + 1];
+            nextSurahNumber = nextItem.surahNumber;
+            nextReciter = reciterForPlaylistItem(nextItem);
+          } else if (_loopPlaylist && _playlist.isNotEmpty) {
+            final nextItem = _playlist.first;
+            nextSurahNumber = nextItem.surahNumber;
+            nextReciter = reciterForPlaylistItem(nextItem);
+          }
+          if (nextSurahNumber != null && nextReciter != null) {
+            if (surahRequiresBasmalah(nextSurahNumber)) {
+              unawaited(
+                AudioOfflineManager.instance.cacheAyahInBackground(
+                  nextReciter,
+                  1,
+                  1,
+                ),
+              );
+            }
+            unawaited(
+              AudioOfflineManager.instance.cacheAyahInBackground(
+                nextReciter,
+                nextSurahNumber,
+                1,
+              ),
+            );
+          }
+        } else {
+          final upcoming = _resolveNextAyah(target, ignoreRepeatLoop: true);
+          if (upcoming != null) {
+            if (_shouldPlayBasmalahBefore(upcoming, allowBasmalah: true)) {
+              unawaited(
+                AudioOfflineManager.instance.cacheAyahInBackground(
+                  effectiveReciter,
+                  1,
+                  1,
+                ),
+              );
+            }
+            unawaited(
+              AudioOfflineManager.instance.cacheAyahInBackground(
+                effectiveReciter,
+                upcoming.surahNumber,
+                upcoming.ayah.number,
+              ),
+            );
+          }
+        }
       }
     } catch (_) {
       if (token != _playToken) return;
+      if (playBasmalah) {
+        final fallbackLocalAyah = await AudioOfflineManager.instance
+            .getLocalFilePath(
+              effectiveReciter.id,
+              target.surahNumber,
+              target.ayah.number,
+            );
+        if (token != _playToken) return;
+        if (fallbackLocalAyah != null) {
+          await _loadAndPlayTarget(
+            target,
+            autoPlay: autoPlay,
+            playBasmalah: false,
+          );
+          return;
+        }
+      }
       _isLoading = false;
       _isPlaying = false;
       _errorMessage =
@@ -511,6 +972,11 @@ class QuranAudioController extends ChangeNotifier {
 
     final current = _currentAyah;
     if (current == null) return;
+
+    if (_isPlayingBasmalah) {
+      unawaited(_loadAndPlayTarget(current, playBasmalah: false));
+      return;
+    }
 
     final isSingleOrOff =
         _repeatConfig.scope == AudioRepeatScope.off ||
@@ -527,7 +993,7 @@ class QuranAudioController extends ChangeNotifier {
 
     if (repeatThisAyah) {
       _currentAyahIteration++;
-      _scheduleNextLoad(() => _loadAndPlayTarget(current));
+      _scheduleNextLoad(() => _loadAndPlayTarget(current, playBasmalah: false));
       return;
     }
 
@@ -545,6 +1011,94 @@ class QuranAudioController extends ChangeNotifier {
       delta: 1,
     );
 
+    if (isPlaylistMode) {
+      if (rawNext != null && rawNext.surahNumber == current.surahNumber) {
+        if (_sleepTimer.mode == SleepTimerMode.afterCurrentPage &&
+            rawNext.pageNumber != current.pageNumber) {
+          _triggerSleepTimerStop('توقفت التلاوة بنهاية الصفحة');
+          return;
+        }
+        _scheduleNextLoad(() => _loadAndPlayTarget(rawNext, playBasmalah: false));
+        return;
+      }
+
+      if (_sleepTimer.mode == SleepTimerMode.afterCurrentPage) {
+        _triggerSleepTimerStop('توقفت التلاوة بنهاية الصفحة');
+        return;
+      }
+      if (_sleepTimer.mode == SleepTimerMode.afterCurrentSurah) {
+        _triggerSleepTimerStop('توقفت التلاوة بنهاية السورة');
+        return;
+      }
+
+      final item = activePlaylistItem!;
+      if (_currentPlaylistItemIteration < item.repeatCount) {
+        _currentPlaylistItemIteration++;
+        final firstAyah = QuranRepository.instance.getAyah(item.surahNumber, 1);
+        if (firstAyah != null) {
+          _scheduleNextLoad(
+            () => _loadAndPlayTarget(
+              firstAyah,
+              playBasmalah: _shouldPlayBasmalahBefore(
+                firstAyah,
+                allowBasmalah: true,
+              ),
+            ),
+          );
+          return;
+        }
+      }
+
+      if (_activePlaylistIndex! + 1 < _playlist.length) {
+        _activePlaylistIndex = _activePlaylistIndex! + 1;
+        _currentPlaylistItemIteration = 1;
+        final nextItem = _playlist[_activePlaylistIndex!];
+        final firstAyah = QuranRepository.instance.getAyah(
+          nextItem.surahNumber,
+          1,
+        );
+        if (firstAyah != null) {
+          _scheduleNextLoad(
+            () => _loadAndPlayTarget(
+              firstAyah,
+              playBasmalah: _shouldPlayBasmalahBefore(
+                firstAyah,
+                allowBasmalah: true,
+              ),
+            ),
+          );
+          return;
+        }
+      }
+
+      if (_loopPlaylist && _playlist.isNotEmpty) {
+        _activePlaylistIndex = 0;
+        _currentPlaylistItemIteration = 1;
+        final firstAyah = QuranRepository.instance.getAyah(
+          _playlist.first.surahNumber,
+          1,
+        );
+        if (firstAyah != null) {
+          _scheduleNextLoad(
+            () => _loadAndPlayTarget(
+              firstAyah,
+              playBasmalah: _shouldPlayBasmalahBefore(
+                firstAyah,
+                allowBasmalah: true,
+              ),
+            ),
+          );
+          return;
+        }
+      }
+
+      _activePlaylistIndex = null;
+      _currentPlaylistItemIteration = 1;
+      _statusNotice = 'انتهت قائمة التشغيل';
+      _finishPlaybackNormally();
+      return;
+    }
+
     if (_repeatConfig.scope == AudioRepeatScope.off) {
       if (rawNext == null) {
         _finishPlaybackNormally();
@@ -560,14 +1114,30 @@ class QuranAudioController extends ChangeNotifier {
         _triggerSleepTimerStop('توقفت التلاوة بنهاية السورة');
         return;
       }
-      _scheduleNextLoad(() => _loadAndPlayTarget(rawNext));
+      _scheduleNextLoad(
+        () => _loadAndPlayTarget(
+          rawNext,
+          playBasmalah: _shouldPlayBasmalahBefore(
+            rawNext,
+            allowBasmalah: true,
+          ),
+        ),
+      );
       return;
     }
 
     // نطاق الصفحة الحالية / السورة الحالية / المدى المخصص
     final nextInScope = _nextWithinBoundedScope(current, rawNext);
     if (nextInScope != null) {
-      _scheduleNextLoad(() => _loadAndPlayTarget(nextInScope));
+      _scheduleNextLoad(
+        () => _loadAndPlayTarget(
+          nextInScope,
+          playBasmalah: _shouldPlayBasmalahBefore(
+            nextInScope,
+            allowBasmalah: true,
+          ),
+        ),
+      );
       return;
     }
 
@@ -594,7 +1164,15 @@ class QuranAudioController extends ChangeNotifier {
       _currentRangeIteration++;
       final loopStart = _firstAyahOfCurrentScope(current);
       if (loopStart != null) {
-        _scheduleNextLoad(() => _loadAndPlayTarget(loopStart));
+        _scheduleNextLoad(
+          () => _loadAndPlayTarget(
+            loopStart,
+            playBasmalah: _shouldPlayBasmalahBefore(
+              loopStart,
+              allowBasmalah: true,
+            ),
+          ),
+        );
         return;
       }
     }
@@ -743,6 +1321,7 @@ class QuranAudioController extends ChangeNotifier {
     _engineInitialized = false;
     _engine = engine ?? FakeQuranAudioEngine();
     _currentAyah = null;
+    _isPlayingBasmalah = false;
     _isPlaying = false;
     _isLoading = false;
     _isPausedBetweenAyahs = false;
@@ -753,6 +1332,11 @@ class QuranAudioController extends ChangeNotifier {
     _repeatConfig = const HifzRepeatConfig.off();
     _currentAyahIteration = 1;
     _currentRangeIteration = 1;
+    _playlist.clear();
+    _activePlaylistIndex = null;
+    _currentPlaylistItemIteration = 1;
+    _loopPlaylist = false;
+    _playlistIdSeq = 0;
     _sleepTimer = const SleepTimerState.off();
     _completedTokenHandled = null;
     syncFromStorage();

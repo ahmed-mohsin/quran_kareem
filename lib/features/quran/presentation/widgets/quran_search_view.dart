@@ -20,6 +20,7 @@ import '../../data/surah_index_data.dart';
 import 'ayah_action_popover.dart';
 import 'ayah_share_image_sheet.dart';
 import 'mushaf_page_card.dart';
+import 'quran_playlist_sheet.dart';
 
 /// واجهة البحث الشامل بالكلمة أو العبارة في المصحف كله (٦٢٣٦ آية • ٦٠٤ صفحة)
 /// تصلح للعرض داخل نافذة منبثقة من شاشة القراءة أو مدمجة داخل شاشة الفهرس.
@@ -154,10 +155,36 @@ class _QuranSearchViewState extends State<QuranSearchView> {
 
   void _handlePlayHit(QuranSearchHit hit) {
     unawaited(_recordRecentSearch(_effectiveQuery));
+    final audio = QuranAudioController.instance;
+    final activeSurah = audio.currentAyah?.surahNumber;
+    if (audio.hasActiveSession &&
+        activeSurah != null &&
+        activeSurah != hit.surahNumber) {
+      unawaited(
+        showAyahPlayChoiceSheet(
+          context,
+          surahNumber: hit.surahNumber,
+          surahName: hit.surahName,
+          ayahNumber: hit.entry.ayah.number,
+          onAddedToPlaylist: () {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                behavior: SnackBarBehavior.floating,
+                duration: const Duration(seconds: 2),
+                content: Text('تمت إضافة ${hit.surahName} إلى قائمة التشغيل'),
+              ),
+            );
+          },
+        ),
+      );
+      return;
+    }
     unawaited(
-      QuranAudioController.instance.playAyah(
+      audio.playAyah(
         surahNumber: hit.surahNumber,
         ayahNumber: hit.entry.ayah.number,
+        exitPlaylist: !audio.isPlaylistMode,
       ),
     );
     ScaffoldMessenger.of(context).showSnackBar(

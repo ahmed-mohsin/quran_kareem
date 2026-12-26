@@ -40,6 +40,9 @@ class QuranReciter {
     final aaa = ayahNumber.toString().padLeft(3, '0');
     return 'https://everyayah.com/data/$everyAyahFolder/$sss$aaa.mp3';
   }
+
+  /// رابط ملف البسملة (آية ١ من سورة الفاتحة `001001.mp3` المتوفرة لكل القراء)
+  String get basmalahUrl => ayahUrl(1, 1);
 }
 
 /// فهرس القراء المعتمدين (١٨ قارئاً: مرتل، مصحف معلم، مجود)

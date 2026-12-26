@@ -550,4 +550,510 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  test(
+    'Basmalah plays before every surah except Al-Fatihah (1) and At-Tawbah (9), including auto-transitions',
+    () async {
+      final audio = QuranAudioController.instance;
+
+      // 1. سورة البقرة (2): تبدأ بالبسملة ثم الآية ١ ثم الآية ٢
+      await audio.playSurah(2);
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.isPlayingBasmalah, isTrue);
+      expect(audio.playingBasmalahSurahNumber, 2);
+      expect(fakeEngine.loadedUrls.last, endsWith('/001001.mp3'));
+      expect(fakeEngine.loadedMetadata.last.title, contains('البسملة'));
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(audio.playingBasmalahSurahNumber, isNull);
+      expect(fakeEngine.loadedUrls.last, endsWith('/002001.mp3'));
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '2:2');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/002002.mp3'));
+
+      // 2. سورة الفاتحة (1): البسملة هي الآية الأولى فلا تتكرر
+      await audio.playSurah(1);
+      expect(audio.activeAyahKey, '1:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/001001.mp3'));
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '1:2');
+      expect(fakeEngine.loadedUrls.last, endsWith('/001002.mp3'));
+
+      // 3. سورة التوبة (9): بدون بسملة سواء عند التشغيل المباشر أو الانتقال من الأنفال (8:75)
+      await audio.playSurah(9);
+      expect(audio.activeAyahKey, '9:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/009001.mp3'));
+
+      await audio.playAyah(surahNumber: 8, ayahNumber: 75);
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '9:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/009001.mp3'));
+
+      // 4. الانتقال التلقائي: 1:7 -> 2:1 و 112:4 -> 113:1 يبدأ بالبسملة ثم الآية ١
+      await audio.playAyah(surahNumber: 1, ayahNumber: 7);
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.isPlayingBasmalah, isTrue);
+      expect(fakeEngine.loadedUrls.last, endsWith('/001001.mp3'));
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/002001.mp3'));
+
+      await audio.playAyah(surahNumber: 112, ayahNumber: 4);
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '113:1');
+      expect(audio.isPlayingBasmalah, isTrue);
+      expect(fakeEngine.loadedUrls.last, endsWith('/001001.mp3'));
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activeAyahKey, '113:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/113001.mp3'));
+    },
+  );
+
+  test(
+    'Basmalah navigation, reciter switch, hifz repeat, and sleep timer behave accurately',
+    () async {
+      final audio = QuranAudioController.instance;
+
+      // nextAyah أثناء البسملة ينتقل للآية ١ (وليس ٢)
+      await audio.playSurah(2);
+      expect(audio.isPlayingBasmalah, isTrue);
+      await audio.nextAyah();
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/002001.mp3'));
+
+      // previousAyah من 2:2 يعود لـ 2:1 بدون بسملة
+      await audio.nextAyah();
+      expect(audio.activeAyahKey, '2:2');
+      await audio.previousAyah();
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(fakeEngine.loadedUrls.last, endsWith('/002001.mp3'));
+
+      // setReciter أثناء البسملة يعيد تحميل البسملة بصوت القارئ الجديد
+      await audio.playSurah(3);
+      expect(audio.isPlayingBasmalah, isTrue);
+      await audio.setReciter(QuranReciters.byId('alafasy'));
+      expect(audio.isPlayingBasmalah, isTrue);
+      expect(
+        fakeEngine.loadedUrls.last,
+        'https://everyayah.com/data/Alafasy_128kbps/001001.mp3',
+      );
+
+      // تكرار الحفظ على 2:1 مع سكتة ١ث: البسملة مرة واحدة بدون سكتة ثم تكرار 2:1 مرتين
+      await audio.applyRepeatConfig(
+        const HifzRepeatConfig(
+          scope: AudioRepeatScope.singleAyah,
+          ayahRepeatCount: 2,
+          pauseBetweenAyahsSeconds: 1,
+        ),
+      );
+      await audio.playAyah(surahNumber: 2, ayahNumber: 1);
+      expect(audio.isPlayingBasmalah, isTrue);
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(audio.isPausedBetweenAyahs, isFalse);
+      expect(audio.activeAyahKey, '2:1');
+      expect(audio.currentAyahIteration, 1);
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.isPausedBetweenAyahs, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 1150));
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(audio.currentAyahIteration, 2);
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.isPlaying, isFalse);
+
+      // مؤقت الإيقاف بعد ١ تلاوة على 2:1 لا يُحتسب على البسملة وإنما على الآية ١
+      await audio.applyRepeatConfig(const HifzRepeatConfig.off());
+      await audio.playAyah(surahNumber: 2, ayahNumber: 1);
+      audio.setSleepTimerAfterRepeats(1);
+      expect(audio.isPlayingBasmalah, isTrue);
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.isPlaying, isTrue);
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(audio.sleepTimer.isActive, isTrue);
+      expect(audio.sleepTimer.remainingRepeats, 1);
+
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.isPlaying, isFalse);
+      expect(audio.sleepTimer.isActive, isFalse);
+    },
+  );
+
+  test(
+    'Offline downloadSurah caches Basmalah (1:1) and playback falls back to local ayah when Basmalah fails',
+    () async {
+      final mockClient = MockClient((request) async {
+        return http.Response.bytes(Uint8List.fromList([1, 2, 3, 4]), 200);
+      });
+      final offline = AudioOfflineManager.instance;
+      await offline.resetForTesting(
+        store: InMemoryAudioOfflineStore(),
+        httpClient: mockClient,
+      );
+
+      final reciter = QuranReciters.defaultReciter;
+      final ok = await offline.downloadSurah(reciter, 112);
+      expect(ok, isTrue);
+      expect(offline.isSurahDownloaded(reciter.id, 112), isTrue);
+      expect(offline.isAyahDownloaded(reciter.id, 1, 1), isTrue);
+
+      // اختبار السقوط الآمن عند فشل تحميل البسملة مع وجود الآية ١ محلياً (مثال: 002/001.mp3)
+      final store2 = InMemoryAudioOfflineStore();
+      await store2.saveAyahBytes(
+        reciter.id,
+        2,
+        1,
+        Uint8List.fromList([9, 8, 7]),
+      );
+      await offline.resetForTesting(
+        store: store2,
+        httpClient: MockClient((_) async => http.Response('', 500)),
+      );
+
+      var setSourceCalls = 0;
+      final flakyEngine = _FailFirstSetSourceEngine(
+        onShouldFail: () => ++setSourceCalls == 1,
+      );
+      await QuranAudioController.instance.resetForTesting(engine: flakyEngine);
+
+      await QuranAudioController.instance.playSurah(2);
+      expect(QuranAudioController.instance.activeAyahKey, '2:1');
+      expect(QuranAudioController.instance.isPlayingBasmalah, isFalse);
+      expect(QuranAudioController.instance.errorMessage, isNull);
+      expect(
+        flakyEngine.loadedLocalPaths.last,
+        'memory://minshawi_mujawwad/002/001.mp3',
+      );
+    },
+  );
+
+  testWidgets(
+    'QuranAudioMiniPlayer displays Basmalah label during Basmalah and switches to Ayah 1 after completion',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const QuranKareemApp());
+      await tester.pumpAndSettle();
+
+      await tester.runAsync(() => QuranAudioController.instance.playSurah(2));
+      await tester.pumpAndSettle();
+
+      expect(find.text('سورة البقرة • البسملة'), findsOneWidget);
+
+      await tester.runAsync(() async {
+        fakeEngine.simulateCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+      });
+      await tester.pumpAndSettle();
+
+      expect(find.text('سورة البقرة • آية ١'), findsOneWidget);
+
+      await QuranAudioController.instance.stop();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  test(
+    'Playlist auto-seeds current surah, plays sequentially with Basmalah rules, supports per-surah repeat and per-surah reciter',
+    () async {
+      final audio = QuranAudioController.instance;
+      expect(audio.reciter.id, 'minshawi_mujawwad');
+
+      // 1. بدء الفاتحة عند الآية ٧ ثم إضافة الإخلاص (112) والتوبة (9)
+      await audio.playAyah(surahNumber: 1, ayahNumber: 7);
+      audio.addSurahToPlaylist(112);
+      audio.addSurahToPlaylist(9);
+
+      expect(audio.playlist.map((e) => e.surahNumber).toList(), [1, 112, 9]);
+      expect(audio.activePlaylistIndex, 0);
+
+      // تخصيص تكرار الإخلاص مرتين
+      audio.updatePlaylistItemRepeatCount(1, 2);
+
+      // انتهاء الفاتحة 1:7 -> يبدأ الإخلاص (دورة 1) بالبسملة ثم الآيات 1..4 بصوت القارئ الأساسي
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activePlaylistIndex, 1);
+      expect(audio.currentPlaylistItemIteration, 1);
+      expect(audio.isPlayingBasmalah, isTrue);
+      expect(audio.activeAyahKey, '112:1');
+      expect(
+        fakeEngine.loadedUrls.last,
+        'https://everyayah.com/data/Minshawy_Mujawwad_192kbps/001001.mp3',
+      );
+
+      for (int a = 1; a <= 4; a++) {
+        fakeEngine.simulateCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(audio.isPlayingBasmalah, isFalse);
+        expect(audio.activeAyahKey, '112:$a');
+        expect(
+          fakeEngine.loadedUrls.last,
+          'https://everyayah.com/data/Minshawy_Mujawwad_192kbps/11200$a.mp3',
+        );
+      }
+
+      // انتهاء الدورة الأولى من الإخلاص -> تبدأ الدورة الثانية بالبسملة
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activePlaylistIndex, 1);
+      expect(audio.currentPlaylistItemIteration, 2);
+      expect(audio.isPlayingBasmalah, isTrue);
+      expect(audio.activeAyahKey, '112:1');
+
+      // تغيير القارئ للسورة النشطة (الإخلاص) أثناء البسملة يعيد تحميلها فوراً بصوت العفاسي دون تغيير الأساسي
+      await audio.updatePlaylistItemReciter(1, 'alafasy');
+      expect(audio.reciter.id, 'minshawi_mujawwad');
+      expect(audio.activeReciter.id, 'alafasy');
+      expect(
+        fakeEngine.loadedUrls.last,
+        'https://everyayah.com/data/Alafasy_128kbps/001001.mp3',
+      );
+
+      // إنهاء الدورة الثانية من الإخلاص بصوت العفاسي
+      for (int a = 1; a <= 4; a++) {
+        fakeEngine.simulateCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(audio.activeAyahKey, '112:$a');
+        expect(
+          fakeEngine.loadedUrls.last,
+          'https://everyayah.com/data/Alafasy_128kbps/11200$a.mp3',
+        );
+      }
+
+      // بعد اكتمال الدورتين ينتقل تلقائياً لسورة التوبة (9) بدون بسملة ويعود للقارئ الأساسي
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activePlaylistIndex, 2);
+      expect(audio.currentPlaylistItemIteration, 1);
+      expect(audio.isPlayingBasmalah, isFalse);
+      expect(audio.activeAyahKey, '9:1');
+      expect(audio.activeReciter.id, 'minshawi_mujawwad');
+      expect(
+        fakeEngine.loadedUrls.last,
+        'https://everyayah.com/data/Minshawy_Mujawwad_192kbps/009001.mp3',
+      );
+    },
+  );
+
+  test(
+    'Playlist reorder, remove, loop, and UserSettingsStorage persistence work properly',
+    () async {
+      final audio = QuranAudioController.instance;
+      audio.addSurahToPlaylist(112, repeatCount: 2, seedCurrentIfActive: false);
+      audio.addSurahToPlaylist(
+        113,
+        reciterId: 'alafasy',
+        seedCurrentIfActive: false,
+      );
+      audio.addSurahToPlaylist(114, seedCurrentIfActive: false);
+      audio.setLoopPlaylist(true);
+
+      await audio.playPlaylist(startIndex: 1); // سورة الفلق (113)
+      expect(audio.activePlaylistIndex, 1);
+      expect(audio.activeAyahKey, '113:1');
+      expect(audio.activeReciter.id, 'alafasy');
+
+      // إعادة ترتيب: نقل الفلق (index 1) إلى البداية (index 0) يجب أن يبقي المؤشر يتبعها
+      audio.reorderPlaylistItem(1, 0);
+      expect(audio.playlist.map((e) => e.surahNumber).toList(), [113, 112, 114]);
+      expect(audio.activePlaylistIndex, 0);
+
+      // حذف عنصر بعد المؤشر ثم التحقق من التكرار الكامل للقائمة
+      await audio.removePlaylistItemAt(1); // حذف 112
+      expect(audio.playlist.map((e) => e.surahNumber).toList(), [113, 114]);
+      expect(audio.activePlaylistIndex, 0);
+
+      // القفز لنهاية الناس (114:6) مع تفعيل loopPlaylist يعود لأول عنصر (113)
+      await audio.playPlaylist(startIndex: 1);
+      await audio.playAyah(
+        surahNumber: 114,
+        ayahNumber: 6,
+        includeBasmalah: false,
+        exitPlaylist: false,
+      );
+      fakeEngine.simulateCompleted();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(audio.activePlaylistIndex, 0);
+      expect(audio.activeAyahKey, '113:1');
+      expect(audio.isPlayingBasmalah, isTrue);
+
+      // التحقق من الحفظ الدائم والاستعادة عبر syncFromStorage
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final savedJson = UserSettingsStorage.instance.audioPlaylistJson;
+      expect(savedJson, isNotNull);
+      expect(UserSettingsStorage.instance.audioPlaylistLoop, isTrue);
+
+      final secondEngine = FakeQuranAudioEngine();
+      await audio.resetForTesting(engine: secondEngine);
+      expect(audio.playlist.map((e) => e.surahNumber).toList(), [113, 114]);
+      expect(audio.playlist.first.reciterId, 'alafasy');
+      expect(audio.loopPlaylist, isTrue);
+    },
+  );
+
+  Future<void> verifyPlaylistUiFlow(
+    WidgetTester tester, {
+    required Size size,
+    required bool isDualPage,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const QuranKareemApp());
+    await tester.pumpAndSettle();
+
+    // 1. بدء تشغيل سورة الفاتحة
+    await tester.runAsync(
+      () => QuranAudioController.instance.playAyah(
+        surahNumber: 1,
+        ayahNumber: 2,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(QuranAudioController.instance.activeAyahKey, '1:2');
+
+    // 2. في الموبايل ننتقل للصفحة ٢ (البقرة)، أما في سطح المكتب فصفحتا ١ - ٢ ظاهرتان معاً
+    if (!isDualPage) {
+      await tester.tap(find.byTooltip('الصفحة التالية (←)').last);
+      await tester.pumpAndSettle();
+    }
+
+    final baqarahFinder = find.byWidgetPredicate(
+      (w) =>
+          w is Text &&
+          w.textSpan != null &&
+          w.textSpan!.toPlainText().contains('ذَٰلِكَ'),
+    );
+    final rect = tester.getRect(baqarahFinder.first);
+    await tester.tapAt(Offset(rect.center.dx, rect.top + 18));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('ayah_action_play')));
+    await tester.pumpAndSettle();
+
+    // يجب أن تظهر نافذة الاختيار "تشغيل الآن" مقابل "إضافة إلى قائمة التشغيل"
+    expect(find.byKey(const ValueKey('play_or_enqueue_sheet')), findsOneWidget);
+    expect(find.text('تشغيل الآن'), findsOneWidget);
+    expect(find.text('إضافة إلى قائمة التشغيل'), findsOneWidget);
+
+    // اختيار "إضافة إلى قائمة التشغيل" -> تستمر الفاتحة وتُضاف البقرة بعدها
+    await tester.tap(find.byKey(const ValueKey('play_choice_playlist_btn')));
+    await tester.pumpAndSettle();
+
+    expect(QuranAudioController.instance.activeAyahKey, '1:2');
+    expect(
+      QuranAudioController.instance.playlist
+          .map((e) => e.surahNumber)
+          .toList(),
+      [1, 2],
+    );
+
+    // 3. فتح نافذة قائمة التشغيل من شريط المشغّل المصغّر
+    await tester.tap(find.byKey(const ValueKey('audio_mini_playlist_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('audio_playlist_sheet')), findsOneWidget);
+
+    // زيادة تكرار سورة البقرة إلى ٢×
+    await tester.tap(find.byKey(const ValueKey('playlist_repeat_inc_1')));
+    await tester.pumpAndSettle();
+    expect(QuranAudioController.instance.playlist[1].repeatCount, 2);
+    expect(find.text('تكرار ٢×'), findsOneWidget);
+
+    // تغيير قارئ سورة البقرة فقط إلى العفاسي
+    await tester.tap(find.byKey(const ValueKey('playlist_reciter_btn_1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('playlist_item_reciter_sheet')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('playlist_reciter_option_alafasy')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(QuranAudioController.instance.playlist[0].reciterId, isNull);
+    expect(QuranAudioController.instance.playlist[1].reciterId, 'alafasy');
+    expect(QuranAudioController.instance.reciter.id, 'minshawi_mujawwad');
+
+    await tester.tap(find.byIcon(Icons.close_rounded).last);
+    await tester.pumpAndSettle();
+    await QuranAudioController.instance.stop();
+    QuranAudioController.instance.clearPlaylist();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'Mobile: Ayah Play on another surah shows Play Now vs Add to Playlist sheet and playlist settings work without overflow',
+    (tester) => verifyPlaylistUiFlow(
+      tester,
+      size: const Size(390, 844),
+      isDualPage: false,
+    ),
+  );
+
+  testWidgets(
+    'Desktop: Ayah Play on another surah shows Play Now vs Add to Playlist sheet and playlist settings work without overflow',
+    (tester) => verifyPlaylistUiFlow(
+      tester,
+      size: const Size(1280, 800),
+      isDualPage: true,
+    ),
+  );
+}
+
+class _FailFirstSetSourceEngine extends FakeQuranAudioEngine {
+  _FailFirstSetSourceEngine({required this.onShouldFail});
+
+  final bool Function() onShouldFail;
+
+  @override
+  Future<void> setSource({
+    required String url,
+    String? localFilePath,
+    required QuranAudioMediaMetadata metadata,
+  }) async {
+    if (onShouldFail()) {
+      throw Exception('basmalah network failure');
+    }
+    await super.setSource(
+      url: url,
+      localFilePath: localFilePath,
+      metadata: metadata,
+    );
+  }
 }

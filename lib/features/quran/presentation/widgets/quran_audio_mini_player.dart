@@ -16,6 +16,8 @@ class QuranAudioMiniPlayer extends StatelessWidget {
     required this.onOpenRepeatSheet,
     required this.onOpenSleepTimerSheet,
     required this.onOpenDownloadsSheet,
+    this.onOpenPlaylistSheet,
+    this.onEnqueueCurrentView,
     this.isPlayingOnOtherPage = false,
     this.currentViewPlayLabel,
     this.onPlayCurrentView,
@@ -29,6 +31,8 @@ class QuranAudioMiniPlayer extends StatelessWidget {
   final VoidCallback onOpenRepeatSheet;
   final VoidCallback onOpenSleepTimerSheet;
   final VoidCallback onOpenDownloadsSheet;
+  final VoidCallback? onOpenPlaylistSheet;
+  final VoidCallback? onEnqueueCurrentView;
   final bool isPlayingOnOtherPage;
   final String? currentViewPlayLabel;
   final VoidCallback? onPlayCurrentView;
@@ -66,12 +70,17 @@ class QuranAudioMiniPlayer extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final reciter = audioController.reciter;
-    final isOfflineAyah = AudioOfflineManager.instance.isAyahDownloaded(
-      reciter.id,
-      currentAyah.surahNumber,
-      currentAyah.ayah.number,
-    );
+    final reciter = audioController.activeReciter;
+    final isPlayingBasmalah = audioController.isPlayingBasmalah;
+    final activePlaylistItem = audioController.activePlaylistItem;
+    final isPlaylistMode = audioController.isPlaylistMode;
+    final isOfflineAyah = isPlayingBasmalah
+        ? AudioOfflineManager.instance.isAyahDownloaded(reciter.id, 1, 1)
+        : AudioOfflineManager.instance.isAyahDownloaded(
+            reciter.id,
+            currentAyah.surahNumber,
+            currentAyah.ayah.number,
+          );
     final repeatConfig = audioController.repeatConfig;
     final sleepTimer = audioController.sleepTimer;
     final durationMs = audioController.duration.inMilliseconds;
@@ -175,7 +184,9 @@ class QuranAudioMiniPlayer extends StatelessWidget {
                                 children: [
                                   Flexible(
                                     child: Text(
-                                      '${currentAyah.surahName} • آية ${toArabicDigits(currentAyah.ayah.number)}',
+                                      isPlayingBasmalah
+                                          ? '${currentAyah.surahName} • البسملة'
+                                          : '${currentAyah.surahName} • آية ${toArabicDigits(currentAyah.ayah.number)}',
                                       overflow: TextOverflow.ellipsis,
                                       style: theme.textTheme.labelLarge
                                           ?.copyWith(
@@ -194,34 +205,47 @@ class QuranAudioMiniPlayer extends StatelessWidget {
                                   ],
                                 ],
                               ),
-                              Row(
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 2,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  Flexible(
-                                    child: Text(
-                                      reciter.shortNameAr,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            color: customColors.textSecondary,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                  Text(
+                                    reciter.shortNameAr,
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 1,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: customColors.textSecondary,
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  if (repeatConfig.isActive) ...[
-                                    const SizedBox(width: 5),
+                                  if (isPlaylistMode) ...[
+                                    _MiniBadge(
+                                      label: isCompact
+                                          ? '${toArabicDigits(audioController.activePlaylistIndex! + 1)}/${toArabicDigits(audioController.playlist.length)}'
+                                          : 'القائمة ${toArabicDigits(audioController.activePlaylistIndex! + 1)}/${toArabicDigits(audioController.playlist.length)}',
+                                      icon: Icons.queue_music_rounded,
+                                      color: customColors.navActive,
+                                    ),
+                                    if (activePlaylistItem != null &&
+                                        activePlaylistItem.repeatCount > 1)
+                                      _MiniBadge(
+                                        label:
+                                            '${toArabicDigits(audioController.currentPlaylistItemIteration)}/${toArabicDigits(activePlaylistItem.repeatCount)}×',
+                                        color: mushafColors.ornamentGold,
+                                      ),
+                                  ],
+                                  if (repeatConfig.isActive)
                                     _MiniBadge(
                                       label: repeatConfig.summaryBadgeAr,
                                       color: mushafColors.ornamentGold,
                                     ),
-                                  ],
-                                  if (sleepTimer.isActive) ...[
-                                    const SizedBox(width: 5),
+                                  if (sleepTimer.isActive)
                                     _MiniBadge(
                                       label: sleepTimer.shortLabelAr,
                                       icon: Icons.bedtime_rounded,
                                       color: customColors.navActive,
                                     ),
-                                  ],
                                 ],
                               ),
                             ],
@@ -272,7 +296,22 @@ class QuranAudioMiniPlayer extends StatelessWidget {
 
                     const SizedBox(width: 2),
 
-                    // 4. تكرار الحفظ
+                    // 4. قائمة التشغيل
+                    if (onOpenPlaylistSheet != null)
+                      _MiniIconButton(
+                        buttonKey: const ValueKey('audio_mini_playlist_btn'),
+                        tooltip: 'قائمة التشغيل',
+                        icon: Icons.queue_music_rounded,
+                        active:
+                            isPlaylistMode || audioController.playlist.isNotEmpty,
+                        color: (isPlaylistMode ||
+                                audioController.playlist.isNotEmpty)
+                            ? customColors.navActive
+                            : customColors.textSecondary,
+                        onTap: onOpenPlaylistSheet!,
+                      ),
+
+                    // 5. تكرار الحفظ
                     _MiniIconButton(
                       buttonKey: const ValueKey('audio_mini_repeat_btn'),
                       tooltip: 'تكرار الحفظ',
@@ -380,6 +419,28 @@ class QuranAudioMiniPlayer extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (onEnqueueCurrentView != null) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      key: const ValueKey('audio_mini_enqueue_current_btn'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: onEnqueueCurrentView,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          '+ للقائمة',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            color: mushafColors.ornamentGold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (onJumpToPlayingPage != null) ...[
                     const SizedBox(width: 6),
                     InkWell(
@@ -499,7 +560,9 @@ class ImmersiveAudioFloatingPill extends StatelessWidget {
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 165),
               child: Text(
-                '${currentAyah.surahName} (${toArabicDigits(currentAyah.ayah.number)})',
+                audioController.isPlayingBasmalah
+                    ? '${currentAyah.surahName} (البسملة)'
+                    : '${currentAyah.surahName} (${toArabicDigits(currentAyah.ayah.number)})',
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11.5,

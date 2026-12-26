@@ -212,12 +212,18 @@ class AudioOfflineManager extends ChangeNotifier {
         AyahRef(surahNumber: surahNumber, ayahNumber: a),
     ];
 
-    return _downloadAyahRefs(
+    final ok = await _downloadAyahRefs(
       taskKey: taskKey,
       reciter: reciter,
       refs: refs,
       surahNumber: surahNumber,
     );
+    if (surahNumber > 1 &&
+        surahNumber != 9 &&
+        !isAyahDownloaded(reciter.id, 1, 1)) {
+      await cacheAyahInBackground(reciter, 1, 1);
+    }
+    return ok;
   }
 
   /// تحميل جميع آيات صفحة واحدة من المصحف للاستماع بدون إنترنت
@@ -234,12 +240,23 @@ class AudioOfflineManager extends ChangeNotifier {
     ];
     if (refs.isEmpty) return false;
 
-    return _downloadAyahRefs(
+    final ok = await _downloadAyahRefs(
       taskKey: taskKey,
       reciter: reciter,
       refs: refs,
       pageNumber: pageNumber,
     );
+    final needsBasmalah = pageData.sections.any(
+      (section) =>
+          section.verses.isNotEmpty &&
+          section.verses.first.number == 1 &&
+          section.surahNumber > 1 &&
+          section.surahNumber != 9,
+    );
+    if (needsBasmalah && !isAyahDownloaded(reciter.id, 1, 1)) {
+      await cacheAyahInBackground(reciter, 1, 1);
+    }
+    return ok;
   }
 
   Future<bool> _downloadAyahRefs({

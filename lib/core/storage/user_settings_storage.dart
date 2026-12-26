@@ -29,6 +29,8 @@ class UserSettingsStorage {
   static const String _keyAudioReciterId = 'user_audio_reciter_id';
   static const String _keyAudioPlaybackSpeed = 'user_audio_playback_speed';
   static const String _keyAudioAutoFlipPage = 'user_audio_auto_flip_page';
+  static const String _keyAudioPlaylistJson = 'user_audio_playlist_json';
+  static const String _keyAudioPlaylistLoop = 'user_audio_playlist_loop';
   static const String _keyTafsirFollowAudio = 'user_tafsir_follow_audio';
   static const String _keyRecentQuranSearches = 'user_recent_quran_searches';
 
@@ -56,6 +58,8 @@ class UserSettingsStorage {
   String _audioReciterId = 'minshawi_mujawwad';
   double _audioPlaybackSpeed = 1.0;
   bool _audioAutoFlipPage = true;
+  String? _audioPlaylistJson;
+  bool _audioPlaylistLoop = false;
   bool _tafsirFollowAudio = false;
   List<String> _recentQuranSearches = <String>[];
 
@@ -74,6 +78,8 @@ class UserSettingsStorage {
   String get audioReciterId => _audioReciterId;
   double get audioPlaybackSpeed => _audioPlaybackSpeed;
   bool get audioAutoFlipPage => _audioAutoFlipPage;
+  String? get audioPlaylistJson => _audioPlaylistJson;
+  bool get audioPlaylistLoop => _audioPlaylistLoop;
   bool get tafsirFollowAudio => _tafsirFollowAudio;
   List<String> get recentQuranSearches =>
       List<String>.unmodifiable(_recentQuranSearches);
@@ -134,6 +140,8 @@ class UserSettingsStorage {
     _audioPlaybackSpeed = (storage.getDouble(_keyAudioPlaybackSpeed) ?? 1.0)
         .clamp(0.5, 2.0);
     _audioAutoFlipPage = storage.getBool(_keyAudioAutoFlipPage) ?? true;
+    _audioPlaylistJson = storage.getString(_keyAudioPlaylistJson);
+    _audioPlaylistLoop = storage.getBool(_keyAudioPlaylistLoop) ?? false;
     _tafsirFollowAudio = storage.getBool(_keyTafsirFollowAudio) ?? false;
     _recentQuranSearches = List<String>.from(
       storage.getStringList(_keyRecentQuranSearches) ?? const <String>[],
@@ -310,6 +318,27 @@ class UserSettingsStorage {
     } catch (_) {}
   }
 
+  Future<void> setAudioPlaylistJson(String? json) async {
+    final normalized = (json == null || json.isEmpty) ? null : json;
+    _audioPlaylistJson = normalized;
+    try {
+      final prefs = await _ensurePrefs();
+      if (normalized == null) {
+        await prefs?.remove(_keyAudioPlaylistJson);
+      } else {
+        await prefs?.setString(_keyAudioPlaylistJson, normalized);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setAudioPlaylistLoop(bool loop) async {
+    _audioPlaylistLoop = loop;
+    try {
+      final prefs = await _ensurePrefs();
+      await prefs?.setBool(_keyAudioPlaylistLoop, loop);
+    } catch (_) {}
+  }
+
   Future<void> setTafsirFollowAudio(bool follow) async {
     _tafsirFollowAudio = follow;
     try {
@@ -377,6 +406,8 @@ class UserSettingsStorage {
     _audioReciterId = 'minshawi_mujawwad';
     _audioPlaybackSpeed = 1.0;
     _audioAutoFlipPage = true;
+    _audioPlaylistJson = null;
+    _audioPlaylistLoop = false;
     _tafsirFollowAudio = false;
     _recentQuranSearches = <String>[];
     await init();

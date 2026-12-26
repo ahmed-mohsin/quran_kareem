@@ -240,9 +240,99 @@ class QuranAudioMediaMetadata {
     );
   }
 
+  factory QuranAudioMediaMetadata.forBasmalah({
+    required QuranReciter reciter,
+    required int surahNumber,
+    required String surahName,
+    Duration? duration,
+  }) {
+    return QuranAudioMediaMetadata(
+      id: '${reciter.id}:$surahNumber:0',
+      title: '$surahName • البسملة',
+      artist: reciter.nameAr,
+      duration: duration,
+    );
+  }
+
   final String id;
   final String title;
   final String artist;
   final String album;
   final Duration? duration;
+}
+
+/// عنصر واحد في قائمة التشغيل الصوتية (سورة + عدد تكرارات مستقل + قارئ مخصص اختياري)
+@immutable
+class QuranPlaylistItem {
+  const QuranPlaylistItem({
+    required this.id,
+    required this.surahNumber,
+    this.repeatCount = 1,
+    this.reciterId,
+  });
+
+  final String id;
+  final int surahNumber;
+  final int repeatCount;
+
+  /// معرف القارئ المخصص لهذه السورة؛ إذا كان `null` تُستخدم تلاوة القارئ الأساسي
+  final String? reciterId;
+
+  QuranPlaylistItem copyWith({
+    String? id,
+    int? surahNumber,
+    int? repeatCount,
+    String? reciterId,
+    bool clearReciter = false,
+  }) {
+    return QuranPlaylistItem(
+      id: id ?? this.id,
+      surahNumber: surahNumber ?? this.surahNumber,
+      repeatCount: repeatCount ?? this.repeatCount,
+      reciterId: clearReciter ? null : (reciterId ?? this.reciterId),
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return <String, dynamic>{
+      'id': id,
+      's': surahNumber,
+      'r': repeatCount,
+      if (reciterId != null) 'q': reciterId,
+    };
+  }
+
+  static QuranPlaylistItem? fromJson(Map<String, dynamic> map) {
+    final rawSurah = map['s'];
+    if (rawSurah is! int || rawSurah < 1 || rawSurah > 114) return null;
+    final rawId = map['id'];
+    final id = (rawId is String && rawId.isNotEmpty)
+        ? rawId
+        : 'pl_restored_$rawSurah';
+    final rawRepeat = map['r'];
+    final repeat = (rawRepeat is int ? rawRepeat : 1).clamp(1, 99);
+    final rawReciter = map['q'];
+    final reciterId = (rawReciter is String && rawReciter.trim().isNotEmpty)
+        ? rawReciter.trim()
+        : null;
+    return QuranPlaylistItem(
+      id: id,
+      surahNumber: rawSurah,
+      repeatCount: repeat,
+      reciterId: reciterId,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other is QuranPlaylistItem &&
+            other.id == id &&
+            other.surahNumber == surahNumber &&
+            other.repeatCount == repeatCount &&
+            other.reciterId == reciterId);
+  }
+
+  @override
+  int get hashCode => Object.hash(id, surahNumber, repeatCount, reciterId);
 }

@@ -41,6 +41,7 @@ class MushafPageCard extends StatefulWidget {
     this.selectedAyahKey,
     this.highlightedAyahKey,
     this.playingAyahKey,
+    this.playingBasmalahSurahNumber,
     this.bookmarkedAyahKeys = const <String>{},
     this.savedAyahKeys = const <String>{},
   });
@@ -51,6 +52,7 @@ class MushafPageCard extends StatefulWidget {
   final String? selectedAyahKey;
   final String? highlightedAyahKey;
   final String? playingAyahKey;
+  final int? playingBasmalahSurahNumber;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
 
@@ -327,6 +329,8 @@ class _MushafPageCardState extends State<MushafPageCard> {
                                   selectedAyahKey: widget.selectedAyahKey,
                                   highlightedAyahKey: widget.highlightedAyahKey,
                                   playingAyahKey: widget.playingAyahKey,
+                                  playingBasmalahSurahNumber:
+                                      widget.playingBasmalahSurahNumber,
                                   bookmarkedAyahKeys: widget.bookmarkedAyahKeys,
                                   savedAyahKeys: widget.savedAyahKeys,
                                   onAyahTap: widget.onAyahTap,
@@ -368,6 +372,7 @@ class _PageSectionBlock extends StatelessWidget {
     required this.selectedAyahKey,
     required this.highlightedAyahKey,
     required this.playingAyahKey,
+    required this.playingBasmalahSurahNumber,
     required this.bookmarkedAyahKeys,
     required this.savedAyahKeys,
     required this.onAyahTap,
@@ -384,6 +389,7 @@ class _PageSectionBlock extends StatelessWidget {
   final String? selectedAyahKey;
   final String? highlightedAyahKey;
   final String? playingAyahKey;
+  final int? playingBasmalahSurahNumber;
   final Set<String> bookmarkedAyahKeys;
   final Set<String> savedAyahKeys;
   final ValueChanged<AyahTapSelection>? onAyahTap;
@@ -391,6 +397,8 @@ class _PageSectionBlock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mushafColors = MushafThemeColors.of(context);
+    final isBasmalahPlaying =
+        playingBasmalahSurahNumber == section.surahNumber;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -404,20 +412,30 @@ class _PageSectionBlock extends StatelessWidget {
           SizedBox(height: 6 * scale),
         ],
         if (section.showBasmalah) ...[
-          Text(
-            quranFont == QuranFontFamily.uthmanicWarsh
-                ? 'بِسۡمِ اللَّهِ الرَّحۡمَٰنِ الرَّحِيمِ'
-                : 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: mushafColors.verseText,
-              fontFamily: quranFont.fontFamily,
-              fontSize:
-                  (baseFontSize * 1.04 * fontScale * quranFont.sizeMultiplier)
-                      .clamp(12.5, 42.0),
-              height: 1.65,
-              fontWeight: FontWeight.w400,
-              fontFamilyFallback: AppTheme.quranFontFallback,
+          DecoratedBox(
+            decoration: isBasmalahPlaying
+                ? BoxDecoration(
+                    color: mushafColors.ornamentPrimary.withValues(alpha: 0.20),
+                    borderRadius: BorderRadius.circular(10),
+                  )
+                : const BoxDecoration(),
+            child: Text(
+              quranFont == QuranFontFamily.uthmanicWarsh
+                  ? 'بِسۡمِ اللَّهِ الرَّحۡمَٰنِ الرَّحِيمِ'
+                  : 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: isBasmalahPlaying
+                    ? mushafColors.ornamentPrimary
+                    : mushafColors.verseText,
+                fontFamily: quranFont.fontFamily,
+                fontSize:
+                    (baseFontSize * 1.04 * fontScale * quranFont.sizeMultiplier)
+                        .clamp(12.5, 42.0),
+                height: 1.65,
+                fontWeight: FontWeight.w400,
+                fontFamilyFallback: AppTheme.quranFontFallback,
+              ),
             ),
           ),
           SizedBox(height: 6 * scale),
@@ -433,7 +451,7 @@ class _PageSectionBlock extends StatelessWidget {
           quranFont: quranFont,
           selectedAyahKey: selectedAyahKey,
           highlightedAyahKey: highlightedAyahKey,
-          playingAyahKey: playingAyahKey,
+          playingAyahKey: isBasmalahPlaying ? null : playingAyahKey,
           bookmarkedAyahKeys: bookmarkedAyahKeys,
           savedAyahKeys: savedAyahKeys,
           onAyahTap: onAyahTap,

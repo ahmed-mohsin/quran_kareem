@@ -17,6 +17,7 @@ import '../../data/sample_mushaf_pages.dart';
 import '../../data/surah_index_data.dart';
 import '../../data/tafsir_offline_manager.dart';
 import 'mushaf_page_card.dart';
+import 'quran_playlist_sheet.dart';
 
 /// القائمة العرضية العائمة لخيارات الآية (تظهر مباشرة فوق الآية عند الضغط عليها)
 /// بنفس تصميم الكبسولة الدائرية والمثلث المؤشر للأسفل (أو للأعلى عند الحافة العلوية).
@@ -845,12 +846,29 @@ class _AyahTafsirBodyState extends State<_AyahTafsirBody>
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        onPressed: () => unawaited(
-                          audio.playAyah(
-                            surahNumber: selection.surahNumber,
-                            ayahNumber: selection.ayah.number,
-                          ),
-                        ),
+                        onPressed: () {
+                          final activeSurah = audio.currentAyah?.surahNumber;
+                          if (audio.hasActiveSession &&
+                              activeSurah != null &&
+                              activeSurah != selection.surahNumber) {
+                            unawaited(
+                              showAyahPlayChoiceSheet(
+                                context,
+                                surahNumber: selection.surahNumber,
+                                surahName: selection.surahName,
+                                ayahNumber: selection.ayah.number,
+                              ),
+                            );
+                            return;
+                          }
+                          unawaited(
+                            audio.playAyah(
+                              surahNumber: selection.surahNumber,
+                              ayahNumber: selection.ayah.number,
+                              exitPlaylist: !audio.isPlaylistMode,
+                            ),
+                          );
+                        },
                         icon: const Icon(Icons.play_arrow_rounded, size: 16),
                         label: const Text(
                           'تشغيل',
